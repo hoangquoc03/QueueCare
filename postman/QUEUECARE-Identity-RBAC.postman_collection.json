@@ -1,0 +1,424 @@
+{
+  "info": {
+    "name": "QUEUECARE - Identity and RBAC",
+    "description": "Manual Postman security suite. Configure bootstrapAdminEmail/bootstrapAdminPassword, organizationAdminEmail/organizationAdminPassword, facilityAdminEmail/facilityAdminPassword, userPassword/userNewPassword/user2Password/testAdminUserPassword/testAdminUserNewPassword, and scope fixture IDs in the selected local environment; use passwords >=10 characters and distinct for test accounts. The collection contains no password literals, JWT secrets or real account credentials. Run in order. It creates synthetic users and TEST-prefixed master-data records only; never calls patient/booking/queue/payment APIs and has no DELETE requests. SYSTEM ADMIN verification is read-only and never changes a real SYSTEM ADMIN role/status. Every request has status/response-envelope assertions.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('Response is JSON', function () { pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'); });",
+          "let envelope; try { envelope = pm.response.json(); } catch (e) { pm.expect.fail('Response body is not valid JSON'); }",
+          "pm.test('Response follows QUEUECARE envelope', function () {",
+          "  pm.expect(envelope).to.be.an('object');",
+          "  pm.expect(envelope).to.have.property('success').that.is.a('boolean');",
+          "  pm.expect(envelope).to.have.property('message').that.is.a('string');",
+          "  pm.expect(envelope).to.have.property('timestamp').that.is.a('string');",
+          "  if (pm.response.code >= 400) {",
+          "    pm.expect(envelope.success).to.eql(false);",
+          "    pm.expect(envelope).to.have.property('path').that.is.a('string');",
+          "  } else {",
+          "    pm.expect(envelope.success).to.eql(true);",
+          "    pm.expect(envelope).to.have.property('data');",
+          "  }",
+          "});"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "00 - Public and unauthenticated",
+      "item": [
+        {
+          "name": "Health - liveness (public)",
+          "request": {"method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/health"},
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+            "pm.test('Expected HTTP 200', function () { pm.response.to.have.status(200); });",
+            "pm.test('Health data.status is UP', function () { pm.expect(pm.response.json().data.status).to.eql('UP'); });"
+          ]}}]
+        },
+        {
+          "name": "Organization list - public GET",
+          "request": {"method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/organizations"},
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+            "pm.test('Expected HTTP 200', function () { pm.response.to.have.status(200); });",
+            "pm.test('Page response structure', function () { const d=pm.response.json().data; pm.expect(d.content).to.be.an('array'); pm.expect(d).to.have.property('totalElements').that.is.a('number'); });"
+          ]}}]
+        },
+        {
+          "name": "Facility list - public GET",
+          "request": {"method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/facilities"},
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+            "pm.test('Expected HTTP 200', function () { pm.response.to.have.status(200); });",
+            "pm.test('Page response structure', function () { const d=pm.response.json().data; pm.expect(d.content).to.be.an('array'); pm.expect(d).to.have.property('totalElements').that.is.a('number'); });"
+          ]}}]
+        },
+        {
+          "name": "Department list - public GET",
+          "request": {"method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/departments"},
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+            "pm.test('Expected HTTP 200', function () { pm.response.to.have.status(200); });",
+            "pm.test('Page response structure', function () { const d=pm.response.json().data; pm.expect(d.content).to.be.an('array'); pm.expect(d).to.have.property('totalElements').that.is.a('number'); });"
+          ]}}]
+        },
+        {
+          "name": "Facilities by organization - public GET",
+          "request": {"method":"GET","header":[],"url":"{{baseUrl}}/api/v1/organizations/{{otherOrganizationId}}/facilities"},
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});pm.test('Page response structure',function(){const d=pm.response.json().data;pm.expect(d.content).to.be.an('array');pm.expect(d.totalElements).to.be.a('number');});"]}}]
+        },
+        {
+          "name": "Departments by facility - public GET",
+          "request": {"method":"GET","header":[],"url":"{{baseUrl}}/api/v1/facilities/{{otherFacilityId}}/departments"},
+          "event": [{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});pm.test('Page response structure',function(){const d=pm.response.json().data;pm.expect(d.content).to.be.an('array');pm.expect(d.totalElements).to.be.a('number');});"]}}]
+        },
+        {
+          "name": "Readiness - verify public matcher",
+          "request": {"method": "GET", "header": [], "url": "{{baseUrl}}/api/v1/health/readiness"},
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+            "pm.test('Expected HTTP 200 without authentication', function () { pm.response.to.have.status(200); });",
+            "pm.test('Readiness returns only generic statuses', function () { const r=pm.response.json(); pm.expect(r.success).to.eql(true); pm.expect(r.data).to.eql({status:'UP',database:'UP'}); const body=pm.response.text().toLowerCase(); ['jdbc:','postgresql://','username','password','secret','connectionstring'].forEach(function(value){pm.expect(body).not.to.include(value);}); });"
+          ]}}]
+        },
+        {
+          "name": "Protected write without token",
+          "request": {"method": "POST", "header": [{"key":"Content-Type","value":"application/json"}], "body": {"mode":"raw","raw":"{\"name\":\"TEST - unauthenticated organization\"}"}, "url": "{{baseUrl}}/api/v1/organizations"},
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+            "pm.test('Expected HTTP 401', function () { pm.response.to.have.status(401); });"
+          ]}}]
+        },
+        {
+          "name": "Invalid JWT on protected endpoint",
+          "request": {"method": "GET", "header": [{"key":"Authorization","value":"Bearer invalid.jwt.signature"}], "url": "{{baseUrl}}/api/v1/auth/me"},
+          "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+            "pm.test('Expected HTTP 401', function () { pm.response.to.have.status(401); });"
+          ]}}]
+        }
+      ]
+    },
+    {
+      "name": "01 - USER registration, login and authorization",
+      "item": [
+        {
+          "name": "Register synthetic USER (role escalation payload)",
+          "event": [{"listen":"prerequest","script":{"type":"text/javascript","exec":[
+            "const suffix=Date.now().toString(); pm.environment.set('userEmail', 'queuecare-test-user-'+suffix+'@example.invalid');"
+          ]}}, {"listen":"test","script":{"type":"text/javascript","exec":[
+            "pm.test('Expected HTTP 201', function () { pm.response.to.have.status(201); });",
+            "const d=pm.response.json().data; pm.test('Registered as USER only; no secrets', function () { pm.expect(d.id).to.be.a('string'); pm.expect(d.roles).to.include('ROLE_USER'); pm.expect(d.roles).not.to.include('ROLE_ADMIN'); pm.expect(d).not.to.have.property('passwordHash'); pm.expect(d).not.to.have.property('password'); });",
+            "pm.environment.set('userId', d.id);"
+          ]}}],
+          "request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"email\":\"{{userEmail}}\",\"password\":\"{{userPassword}}\",\"fullName\":\"Synthetic Test User\",\"phone\":\"0900000001\",\"role\":\"ROLE_ADMIN\",\"roles\":[\"ROLE_ADMIN\"],\"adminScope\":\"SYSTEM\"}"},"url":"{{baseUrl}}/api/v1/auth/register"}
+        },
+        {
+          "name":"Invalid password for synthetic USER",
+          "request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"email\":\"{{userEmail}}\",\"password\":\"{{invalidPassword}}\"}"},"url":"{{baseUrl}}/api/v1/auth/login"},
+          "event":[{"listen":"prerequest","script":{"type":"text/javascript","exec":["pm.environment.set('invalidPassword',pm.variables.replaceIn('{{$guid}}'));"]}},{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 401 for incorrect synthetic USER password',function(){pm.response.to.have.status(401);});"]}}]
+        },
+        {
+          "name":"Login USER and save tokens",
+          "request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"email\":\"{{userEmail}}\",\"password\":\"{{userPassword}}\"}"},"url":"{{baseUrl}}/api/v1/auth/login"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":[
+            "pm.test('Expected HTTP 200', function(){pm.response.to.have.status(200);});",
+            "const d=pm.response.json().data; pm.test('Token response structure',function(){pm.expect(d.accessToken).to.be.a('string').and.not.empty;pm.expect(d.refreshToken).to.be.a('string').and.not.empty;pm.expect(d.tokenType).to.eql('Bearer');pm.expect(d.expiresInSeconds).to.be.a('number');});",
+            "pm.environment.set('userAccessToken',d.accessToken);pm.environment.set('userRefreshToken',d.refreshToken);pm.environment.set('accessToken',d.accessToken);pm.environment.set('refreshToken',d.refreshToken);"
+          ]}}]
+        },
+        {
+          "name":"USER current account and no sensitive fields",
+          "request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"}],"url":"{{baseUrl}}/api/v1/auth/me"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":[
+            "pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});",
+            "const d=pm.response.json().data;pm.test('Own USER identity only',function(){pm.expect(d.id).to.eql(pm.environment.get('userId'));pm.expect(d.roles).to.include('ROLE_USER');pm.expect(d.roles).not.to.include('ROLE_ADMIN');pm.expect(d).not.to.have.property('passwordHash');pm.expect(d).not.to.have.property('password');pm.expect(d).not.to.have.property('refreshTokenHash');});"
+          ]}}]
+        },
+        {
+          "name":"USER profile update cannot mass-assign role/scope",
+          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"fullName\":\"Synthetic Test User Updated\",\"phone\":\"0900000002\",\"roles\":[\"ROLE_ADMIN\"],\"adminScope\":\"SYSTEM\",\"organizationId\":\"{{otherOrganizationId}}\",\"facilityId\":\"{{otherFacilityId}}\"}"},"url":"{{baseUrl}}/api/v1/auth/me"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":[
+            "pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});",
+            "const d=pm.response.json().data;pm.test('Profile changed but privilege did not',function(){pm.expect(d.fullName).to.eql('Synthetic Test User Updated');pm.expect(d.roles).to.include('ROLE_USER');pm.expect(d.roles).not.to.include('ROLE_ADMIN');pm.expect(d.adminScope).to.be.oneOf([null,undefined]);});"
+          ]}}]
+        },
+        {
+          "name":"USER change password",
+          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"currentPassword\":\"{{userPassword}}\",\"newPassword\":\"{{userNewPassword}}\"}"},"url":"{{baseUrl}}/api/v1/auth/change-password"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});pm.test('Password response has no secret fields',function(){const d=pm.response.json().data;pm.expect(d).not.to.have.property('password');pm.expect(d).not.to.have.property('passwordHash');});pm.environment.set('userPassword',pm.environment.get('userNewPassword'));"]}}]
+        },
+        {
+          "name":"Re-login USER after password change (save fresh tokens)",
+          "request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"email\":\"{{userEmail}}\",\"password\":\"{{userPassword}}\"}"},"url":"{{baseUrl}}/api/v1/auth/login"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});const d=pm.response.json().data;pm.environment.set('userAccessToken',d.accessToken);pm.environment.set('userRefreshToken',d.refreshToken);pm.environment.set('accessToken',d.accessToken);pm.environment.set('refreshToken',d.refreshToken);"]}}]
+        },
+        {
+          "name":"USER cannot list admin accounts",
+          "request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"}],"url":"{{baseUrl}}/api/v1/admin/users"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"USER cannot read another account through admin user API (IDOR negative)",
+          "request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"}],"url":"{{baseUrl}}/api/v1/admin/users/{{otherUserId}}"},
+          "event":[{"listen":"prerequest","script":{"type":"text/javascript","exec":["pm.environment.set('otherUserId',pm.variables.replaceIn('{{$guid}}'));"]}},{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"USER cannot create Organization",
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"name\":\"TEST - user forbidden organization\"}"},"url":"{{baseUrl}}/api/v1/organizations"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"USER cannot update Organization",
+          "request":{"method":"PUT","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"name\":\"TEST - forbidden update\",\"email\":\"\"}"},"url":"{{baseUrl}}/api/v1/organizations/{{otherOrganizationId}}"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"USER cannot change Organization status",
+          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"status\":\"INACTIVE\"}"},"url":"{{baseUrl}}/api/v1/organizations/{{otherOrganizationId}}/status"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403; must not modify data',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"USER cannot create Facility",
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"organizationId\":\"{{otherOrganizationId}}\",\"name\":\"TEST - forbidden facility\",\"address\":\"Synthetic address\"}"},"url":"{{baseUrl}}/api/v1/facilities"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"USER cannot update Facility",
+          "request":{"method":"PUT","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"organizationId\":\"{{otherOrganizationId}}\",\"name\":\"TEST - forbidden facility update\",\"address\":\"Synthetic address\"}"},"url":"{{baseUrl}}/api/v1/facilities/{{otherFacilityId}}"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403; must not modify data',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"USER cannot change Facility status",
+          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"status\":\"INACTIVE\"}"},"url":"{{baseUrl}}/api/v1/facilities/{{otherFacilityId}}/status"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403; must not modify data',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"USER cannot create Department",
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"facilityId\":\"{{otherFacilityId}}\",\"name\":\"TEST - forbidden department\"}"},"url":"{{baseUrl}}/api/v1/departments"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"USER cannot update Department",
+          "request":{"method":"PUT","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"facilityId\":\"{{otherFacilityId}}\",\"name\":\"TEST - forbidden department update\",\"description\":\"Synthetic\"}"},"url":"{{baseUrl}}/api/v1/departments/{{otherDepartmentId}}"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403; must not modify data',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"USER cannot change Department status",
+          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"status\":\"INACTIVE\"}"},"url":"{{baseUrl}}/api/v1/departments/{{otherDepartmentId}}/status"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403; must not modify data',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"USER cannot assign roles",
+          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"roles\":[\"ROLE_ADMIN\"],\"adminScope\":\"SYSTEM\"}"},"url":"{{baseUrl}}/api/v1/admin/users/{{userId}}/roles"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403; privilege escalation denied',function(){pm.response.to.have.status(403);});"]}}]
+        }
+      ]
+    },
+    {
+      "name":"02 - Second synthetic USER and private data isolation",
+      "item":[
+        {
+          "name":"Register second synthetic USER",
+          "event":[{"listen":"prerequest","script":{"type":"text/javascript","exec":["const suffix=Date.now().toString();pm.environment.set('user2Email','queuecare-test-user2-'+suffix+'@example.invalid');"]}},{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 201',function(){pm.response.to.have.status(201);});const d=pm.response.json().data;pm.environment.set('user2Id',d.id);pm.test('Second account has USER role only',function(){pm.expect(d.roles).to.include('ROLE_USER');pm.expect(d.roles).not.to.include('ROLE_ADMIN');});"]}}],
+          "request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"email\":\"{{user2Email}}\",\"password\":\"{{user2Password}}\",\"fullName\":\"Synthetic Test User Two\"}"},"url":"{{baseUrl}}/api/v1/auth/register"}
+        },
+        {
+          "name":"Login second USER and save tokens",
+          "request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"email\":\"{{user2Email}}\",\"password\":\"{{user2Password}}\"}"},"url":"{{baseUrl}}/api/v1/auth/login"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});const d=pm.response.json().data;pm.environment.set('user2AccessToken',d.accessToken);pm.environment.set('user2RefreshToken',d.refreshToken);"]}}]
+        },
+        {
+          "name":"Second USER /me returns only second USER",
+          "request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{user2AccessToken}}"}],"url":"{{baseUrl}}/api/v1/auth/me"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});pm.test('No cross-account identity disclosure',function(){const d=pm.response.json().data;pm.expect(d.id).to.eql(pm.environment.get('user2Id'));pm.expect(d.id).not.to.eql(pm.environment.get('userId'));});"]}}]
+        },
+        {
+          "name":"Second USER cannot access first USER via admin profile endpoint",
+          "request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{user2AccessToken}}"}],"url":"{{baseUrl}}/api/v1/admin/users/{{userId}}"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403',function(){pm.response.to.have.status(403);});"]}}]
+        }
+      ]
+    },
+    {
+      "name":"03 - SYSTEM ADMIN authentication and scoped administration",
+      "item":[
+        {
+          "name":"Login configured bootstrap SYSTEM ADMIN",
+          "request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"email\":\"{{bootstrapAdminEmail}}\",\"password\":\"{{bootstrapAdminPassword}}\"}"},"url":"{{baseUrl}}/api/v1/auth/login"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});const d=pm.response.json().data;pm.environment.set('systemAdminAccessToken',d.accessToken);pm.environment.set('systemAdminRefreshToken',d.refreshToken);pm.environment.set('accessToken',d.accessToken);pm.environment.set('refreshToken',d.refreshToken);"]}}]
+        },
+        {
+          "name":"Verify SYSTEM ADMIN role and scope",
+          "request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{systemAdminAccessToken}}"}],"url":"{{baseUrl}}/api/v1/auth/me"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});pm.test('SYSTEM administrator claims from server identity',function(){const d=pm.response.json().data;pm.expect(d.roles).to.include('ROLE_ADMIN');pm.expect(d.adminScope).to.eql('SYSTEM');pm.expect(d).not.to.have.property('passwordHash');});pm.environment.set('adminUserId',pm.response.json().data.id);"]}}]
+        },
+        {
+          "name":"Verify SYSTEM ADMIN remains active (read-only safety check)",
+          "request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{systemAdminAccessToken}}"}],"url":"{{baseUrl}}/api/v1/admin/users/{{adminUserId}}"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200; read-only request',function(){pm.response.to.have.status(200);});pm.test('Configured SYSTEM ADMIN remains active and SYSTEM-scoped',function(){const d=pm.response.json().data;pm.expect(d.id).to.eql(pm.environment.get('adminUserId'));pm.expect(d.status).to.eql('ACTIVE');pm.expect(d.roles).to.include('ROLE_ADMIN');pm.expect(d.adminScope).to.eql('SYSTEM');});"]}}]
+        },
+        {
+          "name":"SYSTEM ADMIN create test Organization",
+          "event":[{"listen":"prerequest","script":{"type":"text/javascript","exec":["pm.environment.set('testRunId',Date.now().toString());"]}},{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 201',function(){pm.response.to.have.status(201);});const d=pm.response.json().data;pm.expect(d.id).to.be.a('string');pm.environment.set('organizationId',d.id);"]}}],
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{systemAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"name\":\"TEST - Identity RBAC {{testRunId}}\",\"email\":\"test-{{testRunId}}@example.invalid\",\"phone\":\"0900000003\"}"},"url":"{{baseUrl}}/api/v1/organizations"}
+        },
+        {
+          "name":"SYSTEM ADMIN create test Facility in organization",
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{systemAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"organizationId\":\"{{organizationId}}\",\"name\":\"TEST - Facility {{testRunId}}\",\"address\":\"Synthetic test address\",\"email\":\"facility-{{testRunId}}@example.invalid\"}"},"url":"{{baseUrl}}/api/v1/facilities"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 201',function(){pm.response.to.have.status(201);});const d=pm.response.json().data;pm.expect(d.organizationId).to.eql(pm.environment.get('organizationId'));pm.environment.set('facilityId',d.id);"]}}]
+        },
+        {
+          "name":"SYSTEM ADMIN create test Department in facility",
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{systemAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"facilityId\":\"{{facilityId}}\",\"name\":\"TEST - Department {{testRunId}}\",\"description\":\"Synthetic RBAC test record\"}"},"url":"{{baseUrl}}/api/v1/departments"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 201',function(){pm.response.to.have.status(201);});const d=pm.response.json().data;pm.expect(d.facilityId).to.eql(pm.environment.get('facilityId'));pm.environment.set('departmentId',d.id);"]}}]
+        },
+        {
+          "name":"SYSTEM ADMIN update test Organization",
+          "request":{"method":"PUT","header":[{"key":"Authorization","value":"Bearer {{systemAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"name\":\"TEST - Identity RBAC updated {{testRunId}}\",\"email\":\"test-{{testRunId}}@example.invalid\",\"phone\":\"0900000004\"}"},"url":"{{baseUrl}}/api/v1/organizations/{{organizationId}}"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});pm.expect(pm.response.json().data.id).to.eql(pm.environment.get('organizationId'));"]}}]
+        },
+        {
+          "name":"SYSTEM ADMIN list scoped user management",
+          "request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{systemAdminAccessToken}}"}],"url":"{{baseUrl}}/api/v1/admin/users"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});pm.test('User page shape and no password hashes',function(){const d=pm.response.json().data;pm.expect(d.content).to.be.an('array');d.content.forEach(u=>{pm.expect(u).not.to.have.property('passwordHash');pm.expect(u).not.to.have.property('password');});});"]}}]
+        },
+        {
+          "name":"SYSTEM ADMIN create synthetic scoped USER",
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{systemAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"email\":\"system-created-{{testRunId}}@example.invalid\",\"password\":\"{{testAdminUserPassword}}\",\"fullName\":\"Synthetic Admin-Created User\",\"role\":\"ROLE_USER\",\"status\":\"ACTIVE\",\"organizationId\":\"{{organizationId}}\",\"facilityId\":\"{{facilityId}}\"}"},"url":"{{baseUrl}}/api/v1/admin/users"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 201',function(){pm.response.to.have.status(201);});const d=pm.response.json().data;pm.expect(d.roles).to.include('ROLE_USER');pm.expect(d.roles).not.to.include('ROLE_ADMIN');pm.environment.set('systemCreatedUserId',d.id);"]}}]
+        },
+        {
+          "name":"SYSTEM ADMIN read created USER",
+          "request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{systemAdminAccessToken}}"}],"url":"{{baseUrl}}/api/v1/admin/users/{{systemCreatedUserId}}"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});pm.test('Admin user response contains no credential material',function(){const d=pm.response.json().data;pm.expect(d.id).to.eql(pm.environment.get('systemCreatedUserId'));pm.expect(d).not.to.have.property('passwordHash');pm.expect(d).not.to.have.property('password');});"]}}]
+        },
+        {
+          "name":"SYSTEM ADMIN update created USER profile",
+          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{systemAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"fullName\":\"Synthetic Admin-Created User Updated\",\"phone\":\"0900000005\"}"},"url":"{{baseUrl}}/api/v1/admin/users/{{systemCreatedUserId}}"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});pm.expect(pm.response.json().data.fullName).to.eql('Synthetic Admin-Created User Updated');"]}}]
+        },
+        {
+          "name":"SYSTEM ADMIN role update on test USER (remain USER)",
+          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{systemAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"roles\":[\"ROLE_USER\"]}"},"url":"{{baseUrl}}/api/v1/admin/users/{{systemCreatedUserId}}/roles"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});const d=pm.response.json().data;pm.expect(d.roles).to.include('ROLE_USER');pm.expect(d.roles).not.to.include('ROLE_ADMIN');"]}}]
+        },
+        {
+          "name":"SYSTEM ADMIN reset password on test USER",
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{systemAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"newPassword\":\"{{testAdminUserNewPassword}}\"}"},"url":"{{baseUrl}}/api/v1/admin/users/{{systemCreatedUserId}}/reset-password"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});pm.test('Reset response excludes credentials',function(){const d=pm.response.json().data;pm.expect(d).not.to.have.property('passwordHash');pm.expect(d).not.to.have.property('password');});"]}}]
+        },
+        {
+          "name":"SYSTEM ADMIN set test USER inactive (test account only)",
+          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{systemAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"status\":\"INACTIVE\"}"},"url":"{{baseUrl}}/api/v1/admin/users/{{systemCreatedUserId}}/status"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});pm.expect(pm.response.json().data.status).to.eql('INACTIVE');"]}}]
+        },
+        {
+          "name":"Inactive synthetic account login must fail",
+          "request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"email\":\"system-created-{{testRunId}}@example.invalid\",\"password\":\"{{testAdminUserNewPassword}}\"}"},"url":"{{baseUrl}}/api/v1/auth/login"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 401 for inactive account',function(){pm.response.to.have.status(401);});"]}}]
+        }
+      ]
+    },
+    {
+      "name":"04 - ORGANIZATION ADMIN scope tests (configure fixture accounts)",
+      "item":[
+        {
+          "name":"Login ORGANIZATION ADMIN",
+          "request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"email\":\"{{organizationAdminEmail}}\",\"password\":\"{{organizationAdminPassword}}\"}"},"url":"{{baseUrl}}/api/v1/auth/login"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});const d=pm.response.json().data;pm.environment.set('organizationAdminAccessToken',d.accessToken);pm.environment.set('organizationAdminRefreshToken',d.refreshToken);"]}}]
+        },
+        {
+          "name":"Verify ORGANIZATION scope",
+          "request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{organizationAdminAccessToken}}"}],"url":"{{baseUrl}}/api/v1/auth/me"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});pm.test('Expected organization-scoped admin',function(){const d=pm.response.json().data;pm.expect(d.roles).to.include('ROLE_ADMIN');pm.expect(d.adminScope).to.eql('ORGANIZATION');pm.expect(d.organizationId).to.eql(pm.environment.get('organizationAdminOrganizationId'));});"]}}]
+        },
+        {
+          "name":"ORGANIZATION ADMIN cannot create facility in another organization",
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{organizationAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"organizationId\":\"{{otherOrganizationId}}\",\"name\":\"TEST - forbidden cross-organization facility\",\"address\":\"Synthetic test address\"}"},"url":"{{baseUrl}}/api/v1/facilities"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"ORGANIZATION ADMIN can create synthetic facility in assigned organization",
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{organizationAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"organizationId\":\"{{organizationAdminOrganizationId}}\",\"name\":\"TEST - Org Admin Facility {{testRunId}}\",\"address\":\"Synthetic scope test address\"}"},"url":"{{baseUrl}}/api/v1/facilities"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 201',function(){pm.response.to.have.status(201);});pm.test('Created facility is in assigned org',function(){pm.expect(pm.response.json().data.organizationId).to.eql(pm.environment.get('organizationAdminOrganizationId'));});"]}}]
+        },
+        {
+          "name":"ORGANIZATION ADMIN cannot create department in another organization's facility",
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{organizationAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"facilityId\":\"{{otherFacilityId}}\",\"name\":\"TEST - forbidden cross-organization department\"}"},"url":"{{baseUrl}}/api/v1/departments"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"ORGANIZATION ADMIN cannot grant ADMIN role",
+          "request":{"method":"PATCH","header":[{"key":"Authorization","value":"Bearer {{organizationAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"roles\":[\"ROLE_ADMIN\"],\"adminScope\":\"SYSTEM\"}"},"url":"{{baseUrl}}/api/v1/admin/users/{{userId}}/roles"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403; only SYSTEM scope can assign admin roles',function(){pm.response.to.have.status(403);});"]}}]
+        }
+      ]
+    },
+    {
+      "name":"05 - FACILITY ADMIN scope tests (configure fixture accounts)",
+      "item":[
+        {
+          "name":"Login FACILITY ADMIN",
+          "request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"email\":\"{{facilityAdminEmail}}\",\"password\":\"{{facilityAdminPassword}}\"}"},"url":"{{baseUrl}}/api/v1/auth/login"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});const d=pm.response.json().data;pm.environment.set('facilityAdminAccessToken',d.accessToken);pm.environment.set('facilityAdminRefreshToken',d.refreshToken);"]}}]
+        },
+        {
+          "name":"Verify FACILITY scope",
+          "request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{facilityAdminAccessToken}}"}],"url":"{{baseUrl}}/api/v1/auth/me"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});pm.test('Expected facility-scoped admin',function(){const d=pm.response.json().data;pm.expect(d.roles).to.include('ROLE_ADMIN');pm.expect(d.adminScope).to.eql('FACILITY');pm.expect(d.facilityId).to.eql(pm.environment.get('facilityAdminFacilityId'));});"]}}]
+        },
+        {
+          "name":"FACILITY ADMIN cannot create department in another facility",
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{facilityAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"facilityId\":\"{{otherFacilityId}}\",\"name\":\"TEST - forbidden cross-facility department\"}"},"url":"{{baseUrl}}/api/v1/departments"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"FACILITY ADMIN can create synthetic department in assigned facility",
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{facilityAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"facilityId\":\"{{facilityAdminFacilityId}}\",\"name\":\"TEST - Facility Admin Dept {{testRunId}}\",\"description\":\"Synthetic scope test\"}"},"url":"{{baseUrl}}/api/v1/departments"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 201',function(){pm.response.to.have.status(201);});pm.test('Created department belongs to assigned facility',function(){pm.expect(pm.response.json().data.facilityId).to.eql(pm.environment.get('facilityAdminFacilityId'));});"]}}]
+        },
+        {
+          "name":"FACILITY ADMIN cannot update another facility",
+          "request":{"method":"PUT","header":[{"key":"Authorization","value":"Bearer {{facilityAdminAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"organizationId\":\"{{otherOrganizationId}}\",\"name\":\"TEST - forbidden cross-facility update\",\"address\":\"Synthetic test address\"}"},"url":"{{baseUrl}}/api/v1/facilities/{{otherFacilityId}}"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403',function(){pm.response.to.have.status(403);});"]}}]
+        },
+        {
+          "name":"FACILITY ADMIN cannot read user outside facility scope",
+          "request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{facilityAdminAccessToken}}"}],"url":"{{baseUrl}}/api/v1/admin/users/{{userId}}"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 403',function(){pm.response.to.have.status(403);});"]}}]
+        }
+      ]
+    },
+    {
+      "name":"06 - Refresh rotation, replay, logout and access revocation",
+      "item":[
+        {
+          "name":"Refresh USER token (rotate and save replacement)",
+          "request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"refreshToken\":\"{{userRefreshToken}}\"}"},"url":"{{baseUrl}}/api/v1/auth/refresh"},
+          "event":[{"listen":"prerequest","script":{"type":"text/javascript","exec":["pm.environment.set('staleRefreshToken',pm.environment.get('userRefreshToken'));"]}},{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});const d=pm.response.json().data;pm.test('Refresh token rotated',function(){pm.expect(d.accessToken).to.be.a('string').and.not.empty;pm.expect(d.refreshToken).to.be.a('string').and.not.empty;pm.expect(d.refreshToken).not.to.eql(pm.environment.get('staleRefreshToken'));});pm.environment.set('userAccessToken',d.accessToken);pm.environment.set('userRefreshToken',d.refreshToken);pm.environment.set('accessToken',d.accessToken);pm.environment.set('refreshToken',d.refreshToken);"]}}]
+        },
+        {
+          "name":"Replay old refresh token must fail",
+          "request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"refreshToken\":\"{{staleRefreshToken}}\"}"},"url":"{{baseUrl}}/api/v1/auth/refresh"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 401 for replay',function(){pm.response.to.have.status(401);});"]}}]
+        },
+        {
+          "name":"Logout USER and revoke refresh tokens",
+          "request":{"method":"POST","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"},{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"refreshToken\":\"{{userRefreshToken}}\"}"},"url":"{{baseUrl}}/api/v1/auth/logout"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 200',function(){pm.response.to.have.status(200);});pm.test('Logout response structure',function(){pm.expect(pm.response.json().data).to.eql(null);});"]}}]
+        },
+        {
+          "name":"Access token revoked after logout",
+          "request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{userAccessToken}}"}],"url":"{{baseUrl}}/api/v1/auth/me"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 401 after logout',function(){pm.response.to.have.status(401);});"]}}]
+        },
+        {
+          "name":"Refresh token revoked after logout",
+          "request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"refreshToken\":\"{{userRefreshToken}}\"}"},"url":"{{baseUrl}}/api/v1/auth/refresh"},
+          "event":[{"listen":"test","script":{"type":"text/javascript","exec":["pm.test('Expected HTTP 401 after logout',function(){pm.response.to.have.status(401);});"]}}]
+        }
+      ]
+    }
+  ]
+}

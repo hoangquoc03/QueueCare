@@ -1,0 +1,282 @@
+package org.example.queuecarebackend.identity.service;
+
+import org.example.queuecarebackend.common.exception.BusinessException;
+import org.example.queuecarebackend.common.exception.DuplicateResourceException;
+import org.example.queuecarebackend.common.exception.ResourceNotFoundException;
+import org.example.queuecarebackend.common.response.PageResponse;
+import org.example.queuecarebackend.identity.dto.AccountResponse;
+import org.example.queuecarebackend.identity.dto.AdminCreateUserRequest;
+import org.example.queuecarebackend.identity.dto.AdminUpdateUserRequest;
+import org.example.queuecarebackend.identity.dto.ResetPasswordRequest;
+import org.example.queuecarebackend.identity.dto.RolesRequest;
+import org.example.queuecarebackend.identity.dto.StatusRequest;
+import org.example.queuecarebackend.identity.entity.Account;
+import org.example.queuecarebackend.identity.entity.AccountRole;
+import org.example.queuecarebackend.identity.entity.AccountStatus;
+import org.example.queuecarebackend.identity.entity.AdminScope;
+import org.example.queuecarebackend.identity.repository.AccountRepository;
+import org.example.queuecarebackend.identity.repository.RefreshTokenRepository;
+import org.example.queuecarebackend.identity.security.SessionRevocationService;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+
+@Service
+public class AdministrativeUserService {
+    private final AccountRepository accountRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final AuthorizationService authorizationService;
+    private final AuditService auditService;
+    private final SessionRevocationService sessionRevocationService;
+
+    public AdministrativeUserService(
+            AccountRepository accountRepository,
+            RefreshTokenRepository refreshTokenRepository,
+            PasswordEncoder passwordEncoder,
+            AuthorizationService authorizationService,
+            AuditService auditService,
+            SessionRevocationService sessionRevocationService
+    ) {
+        this.accountRepository = accountRepository;
+        this.refreshTokenRepository = refreshTokenRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.authorizationService = authorizationService;
+        this.auditService = auditService;
+        this.sessionRevocationService = sessionRevocationService;
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<AccountResponse> findAll(Pageable pageable) {
+        Account actor = authorizationService.currentAccount();
+        authorizationService.requireAdmin();
+        List<Account> inScope = accountRepository.findAll().stream()
+                .filter(account -> isInScope(actor, account))
+                .toList();
+        int from = (int) pageable.getOffset();
+        int to = Math.min(from + pageable.getPageSize(), inScope.size());
+        if (from >= inScope.size()) to = from;
+        List<Account> page = from >= inScope.size() ? List.of() : inScope.subList(from, to);
+        return PageResponse.from(new PageImpl<>(page, pageable, inScope.size()), this::toResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public AccountResponse findById(UUID id) {
+        Account actor = authorizationService.currentAccount();
+        authorizationService.requireAdmin();
+        Account account = getAccount(id);
+        if (!isInScope(actor, account)) {
+            throw new BusinessException("Người dùng nằm ngoài phạm vi quản lý", HttpStatus.FORBIDDEN);
+        }
+        return toResponse(account);
+    }
+
+    @Transactional
+    public AccountResponse create(AdminCreateUserRequest request) {
+        Account actor = authorizationService.currentAccount();
+        authorizationService.requireAdmin();
+        AccountRole role = request.role() == null ? AccountRole.ROLE_USER : request.role();
+        if (role == AccountRole.ROLE_ADMIN) {
+            authorizationService.requireSystemAdmin();
+        } else {
+            enforceUserCreationScope(actor, request.organizationId(), request.facilityId());
+        }
+        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        if (accountRepository.existsByEmailIgnoreCase(email)) {
+            throw new DuplicateResourceException("Email đã được sử dụng");
+        }
+        Account account = new Account(email, passwordEncoder.encode(request.password()),
+                request.fullName().trim(), normalizeOptional(request.phone()));
+        account.changeStatus(request.status() == null ? AccountStatus.ACTIVE : request.status());
+        account.setRoles(Set.of(role));
+        if (role == AccountRole.ROLE_ADMIN) {
+            account.assignAdminScope(
+                    request.adminScope(),
+                    request.organizationId(),
+                    request.facilityId()
+            );
+            validateAdminScope(request.adminScope(), request.organizationId(), request.facilityId());
+        } else if (actor.getAdminScope() == AdminScope.ORGANIZATION) {
+            account.setManagementScope(request.organizationId(), null);
+        } else if (actor.getAdminScope() == AdminScope.FACILITY) {
+            account.setManagementScope(actor.getOrganizationId(), actor.getFacilityId());
+        }
+        account = accountRepository.save(account);
+        audit(actor, "ACCOUNT_CREATE", account, "SUCCESS");
+        return toResponse(account);
+    }
+
+    @Transactional
+    public AccountResponse update(UUID id, AdminUpdateUserRequest request) {
+        Account actor = authorizationService.currentAccount();
+        authorizationService.requireAdmin();
+        Account account = getScopedAccount(actor, id);
+        account.updateProfile(request.fullName().trim(), normalizeOptional(request.phone()));
+        audit(actor, "ACCOUNT_UPDATE", account, "SUCCESS");
+        return toResponse(account);
+    }
+
+    @Transactional
+    public AccountResponse updateStatus(UUID id, StatusRequest request) {
+        Account actor = authorizationService.currentAccount();
+        authorizationService.requireAdmin();
+        Account account = getScopedAccount(actor, id);
+        if (account.getId().equals(actor.getId())) {
+            throw new BusinessException("Không thể tự thay đổi trạng thái tài khoản", HttpStatus.FORBIDDEN);
+        }
+        if (isLastActiveSystemAdmin(account, request.status())) {
+            throw new BusinessException("Không thể vô hiệu hóa quản trị viên hệ thống cuối cùng",
+                    HttpStatus.CONFLICT);
+        }
+        account.changeStatus(request.status());
+        refreshTokenRepository.revokeAllForAccount(account);
+        if (account.getId() != null) {
+            sessionRevocationService.revokeAccountSessions(account.getId());
+        }
+        audit(actor, "ACCOUNT_STATUS_CHANGE", account, "SUCCESS");
+        return toResponse(account);
+    }
+
+    @Transactional
+    public AccountResponse updateRoles(UUID id, RolesRequest request) {
+        Account actor = authorizationService.currentAccount();
+        authorizationService.requireSystemAdmin();
+        Account account = getAccount(id);
+        boolean removesAdmin = !request.roles().contains(AccountRole.ROLE_ADMIN);
+        boolean movesAwayFromSystem = request.roles().contains(AccountRole.ROLE_ADMIN)
+                && request.adminScope() != AdminScope.SYSTEM;
+        if ((removesAdmin || movesAwayFromSystem)
+                && isLastActiveSystemAdminAfterRoleChange(account)) {
+            throw new BusinessException("Không thể hạ quyền quản trị viên hệ thống cuối cùng",
+                    HttpStatus.CONFLICT);
+        }
+        if (request.roles().contains(AccountRole.ROLE_ADMIN)) {
+            validateAdminScope(request.adminScope(), request.organizationId(), request.facilityId());
+            account.assignAdminScope(request.adminScope(), request.organizationId(), request.facilityId());
+        } else {
+            account.setRoles(request.roles());
+            account.revokeAdmin();
+        }
+        account.setRoles(request.roles());
+        if (account.getId() != null) {
+            sessionRevocationService.revokeAccountSessions(account.getId());
+        }
+        audit(actor, "ROLE_CHANGE", account, "SUCCESS");
+        return toResponse(account);
+    }
+
+    @Transactional
+    public AccountResponse resetPassword(UUID id, ResetPasswordRequest request) {
+        Account actor = authorizationService.currentAccount();
+        authorizationService.requireAdmin();
+        Account account = getScopedAccount(actor, id);
+        account.changePassword(passwordEncoder.encode(request.newPassword()));
+        refreshTokenRepository.revokeAllForAccount(account);
+        if (account.getId() != null) {
+            sessionRevocationService.revokeAccountSessions(account.getId());
+        }
+        audit(actor, "PASSWORD_RESET", account, "SUCCESS");
+        return toResponse(account);
+    }
+
+    private boolean isInScope(Account actor, Account target) {
+        if (actor.getAdminScope() == AdminScope.SYSTEM) return true;
+        if (actor.getAdminScope() == AdminScope.ORGANIZATION) {
+            return actor.getOrganizationId().equals(target.getOrganizationId());
+        }
+        if (actor.getAdminScope() == AdminScope.FACILITY) {
+            return actor.getFacilityId().equals(target.getFacilityId());
+        }
+        return false;
+    }
+
+    private Account getScopedAccount(Account actor, UUID id) {
+        Account account = getAccount(id);
+        if (!isInScope(actor, account)) {
+            throw new BusinessException("Người dùng nằm ngoài phạm vi quản lý", HttpStatus.FORBIDDEN);
+        }
+        return account;
+    }
+
+    private Account getAccount(UUID id) {
+        return accountRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản"));
+    }
+
+    private void enforceUserCreationScope(Account actor, UUID organizationId, UUID facilityId) {
+        if (actor.getAdminScope() == AdminScope.ORGANIZATION
+                && !actor.getOrganizationId().equals(organizationId)) {
+            throw new BusinessException("Người dùng nằm ngoài phạm vi tổ chức", HttpStatus.FORBIDDEN);
+        }
+        if (actor.getAdminScope() == AdminScope.FACILITY
+                && (facilityId == null || !actor.getFacilityId().equals(facilityId))) {
+            throw new BusinessException("Người dùng nằm ngoài phạm vi cơ sở", HttpStatus.FORBIDDEN);
+        }
+    }
+
+    private void validateAdminScope(AdminScope scope, UUID organizationId, UUID facilityId) {
+        if (scope == null) {
+            throw new BusinessException("Phải chỉ định phạm vi quản trị", HttpStatus.BAD_REQUEST);
+        }
+        if (scope == AdminScope.ORGANIZATION && organizationId == null) {
+            throw new BusinessException("Thiếu tổ chức quản lý", HttpStatus.BAD_REQUEST);
+        }
+        if (scope == AdminScope.FACILITY && facilityId == null) {
+            throw new BusinessException("Thiếu cơ sở quản lý", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private boolean isLastActiveSystemAdmin(Account account, AccountStatus newStatus) {
+        if (!account.getRoles().contains(AccountRole.ROLE_ADMIN)
+                || account.getAdminScope() != AdminScope.SYSTEM
+                || newStatus == AccountStatus.ACTIVE) {
+            return false;
+        }
+        long activeSystemAdmins = accountRepository.findAll().stream()
+                .filter(candidate -> candidate.getStatus() == AccountStatus.ACTIVE)
+                .filter(candidate -> candidate.getRoles().contains(AccountRole.ROLE_ADMIN))
+                .filter(candidate -> candidate.getAdminScope() == AdminScope.SYSTEM)
+                .count();
+        return activeSystemAdmins <= 1;
+    }
+
+    private boolean isLastActiveSystemAdminAfterRoleChange(Account account) {
+        if (account.getStatus() != AccountStatus.ACTIVE
+                || !account.getRoles().contains(AccountRole.ROLE_ADMIN)
+                || account.getAdminScope() != AdminScope.SYSTEM) {
+            return false;
+        }
+        long activeSystemAdmins = accountRepository.findAll().stream()
+                .filter(candidate -> candidate.getStatus() == AccountStatus.ACTIVE)
+                .filter(candidate -> candidate.getRoles().contains(AccountRole.ROLE_ADMIN))
+                .filter(candidate -> candidate.getAdminScope() == AdminScope.SYSTEM)
+                .count();
+        return activeSystemAdmins <= 1;
+    }
+
+    private void audit(Account actor, String action, Account target, String result) {
+        auditService.record(actor.getId(), action, "ACCOUNT", target.getId().toString(), result,
+                target.getOrganizationId(), target.getFacilityId());
+    }
+
+    private AccountResponse toResponse(Account account) {
+        return new AccountResponse(
+                account.getId(), account.getEmail(), account.getFullName(), account.getPhone(),
+                account.getStatus(), Set.copyOf(account.getRoles()), account.getAdminScope(),
+                account.getOrganizationId(), account.getFacilityId(),
+                account.getCreatedAt(), account.getUpdatedAt()
+        );
+    }
+
+    private String normalizeOptional(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+}

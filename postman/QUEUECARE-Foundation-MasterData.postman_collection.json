@@ -1,0 +1,445 @@
+{
+  "info": {
+    "name": "QUEUECARE - Foundation and Master Data",
+    "description": "Smoke and CRUD checks for health, Organization, Facility, and Department APIs. Run requests in order and select the companion local environment.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health - liveness",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/health"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Application is UP', function () { pm.expect(pm.response.json().data.status).to.eql('UP'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Health - database readiness",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/health/readiness"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Database is ready', function () { pm.response.to.have.status(200); pm.expect(pm.response.json().data.database).to.eql('UP'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Organization - create",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"{{organizationName}}\",\n  \"email\": \"{{organizationEmail}}\",\n  \"phone\": \"+84901234567\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/organizations"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "var runId = Date.now();",
+              "pm.collectionVariables.set('organizationName', 'QUEUECARE Demo Organization ' + runId);",
+              "pm.collectionVariables.set('organizationEmail', 'queuecare-' + runId + '@example.test');"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', function () { pm.response.to.have.status(201); });",
+              "pm.test('Response contains generated organization ID', function () { var body = pm.response.json(); pm.expect(body.success).to.eql(true); pm.expect(body.data.id).to.be.a('string'); pm.environment.set('organizationId', body.data.id); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Organization - reject duplicate",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"{{organizationName}}\",\n  \"email\": \"{{organizationEmail}}\",\n  \"phone\": \"+84901234567\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/organizations"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409 for duplicate organization', function () { pm.response.to.have.status(409); });",
+              "pm.test('Error message is Vietnamese', function () { pm.expect(pm.response.json().message).to.eql('Tên tổ chức đã tồn tại'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Organization - validation error",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"\",\n  \"email\": \"not-an-email\",\n  \"phone\": \"123\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/organizations"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 400', function () { pm.response.to.have.status(400); });",
+              "pm.test('Validation messages are Vietnamese', function () { var messages = pm.response.json().errors.map(function (item) { return item.message; }); pm.expect(messages).to.include('Tên tổ chức không được để trống'); pm.expect(messages).to.include('Email không đúng định dạng'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Organization - list",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/organizations?page=0&size=20"
+      }
+    },
+    {
+      "name": "Organization - get by ID",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/organizations/{{organizationId}}"
+      }
+    },
+    {
+      "name": "Organization - update",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"{{organizationName}} - Updated\",\n  \"email\": \"{{organizationEmail}}\",\n  \"phone\": \"+84901234567\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/organizations/{{organizationId}}"
+      }
+    },
+    {
+      "name": "Organization - update status",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"ACTIVE\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/organizations/{{organizationId}}/status"
+      }
+    },
+    {
+      "name": "Facility - reject missing organization",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"organizationId\": \"00000000-0000-0000-0000-000000000000\",\n  \"name\": \"Cơ sở không hợp lệ\",\n  \"address\": \"Địa chỉ kiểm thử\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/facilities"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 404 for missing organization', function () { pm.response.to.have.status(404); });",
+              "pm.test('Vietnamese not-found message', function () { pm.expect(pm.response.json().message).to.eql('Không tìm thấy tổ chức'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Facility - create",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"organizationId\": \"{{organizationId}}\",\n  \"name\": \"{{facilityName}}\",\n  \"address\": \"10 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh\",\n  \"email\": \"facility@example.test\",\n  \"phone\": \"+84909876543\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/facilities"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', function () { pm.response.to.have.status(201); });",
+              "pm.test('Response contains generated facility ID', function () { var body = pm.response.json(); pm.expect(body.success).to.eql(true); pm.expect(body.data.organizationId).to.eql(pm.environment.get('organizationId')); pm.environment.set('facilityId', body.data.id); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Facility - list",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/facilities?page=0&size=20"
+      }
+    },
+    {
+      "name": "Facility - list by organization",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/organizations/{{organizationId}}/facilities?page=0&size=20"
+      }
+    },
+    {
+      "name": "Facility - get by ID",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/facilities/{{facilityId}}"
+      }
+    },
+    {
+      "name": "Facility - update",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"organizationId\": \"{{organizationId}}\",\n  \"name\": \"{{facilityName}} - Updated\",\n  \"address\": \"12 Nguyễn Huệ, Quận 1, TP. Hồ Chí Minh\",\n  \"email\": \"facility@example.test\",\n  \"phone\": \"+84909876543\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/facilities/{{facilityId}}"
+      }
+    },
+    {
+      "name": "Facility - update status",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"ACTIVE\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/facilities/{{facilityId}}/status"
+      }
+    },
+    {
+      "name": "Department - reject missing facility",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"facilityId\": \"00000000-0000-0000-0000-000000000000\",\n  \"name\": \"Khoa không hợp lệ\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/departments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 404 for missing facility', function () { pm.response.to.have.status(404); });",
+              "pm.test('Vietnamese not-found message', function () { pm.expect(pm.response.json().message).to.eql('Không tìm thấy cơ sở y tế'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Department - create",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"facilityId\": \"{{facilityId}}\",\n  \"name\": \"{{departmentName}}\",\n  \"description\": \"Khoa phục vụ khám ngoại trú\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/departments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', function () { pm.response.to.have.status(201); });",
+              "pm.test('Response contains generated department ID', function () { var body = pm.response.json(); pm.expect(body.success).to.eql(true); pm.expect(body.data.facilityId).to.eql(pm.environment.get('facilityId')); pm.environment.set('departmentId', body.data.id); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Department - reject duplicate",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"facilityId\": \"{{facilityId}}\",\n  \"name\": \"{{departmentName}}\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/departments"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 409 for duplicate department', function () { pm.response.to.have.status(409); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Department - list",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/departments?page=0&size=20"
+      }
+    },
+    {
+      "name": "Department - list by facility",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/facilities/{{facilityId}}/departments?page=0&size=20"
+      }
+    },
+    {
+      "name": "Department - get by ID",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/departments/{{departmentId}}"
+      }
+    },
+    {
+      "name": "Department - update",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"facilityId\": \"{{facilityId}}\",\n  \"name\": \"{{departmentName}} - Updated\",\n  \"description\": \"Mô tả đã cập nhật\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/departments/{{departmentId}}"
+      }
+    },
+    {
+      "name": "Department - update status",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"ACTIVE\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/departments/{{departmentId}}/status"
+      }
+    },
+    {
+      "name": "Department - deactivate",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/departments/{{departmentId}}"
+      }
+    },
+    {
+      "name": "Facility - deactivate",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/facilities/{{facilityId}}"
+      }
+    },
+    {
+      "name": "Organization - deactivate",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": "{{baseUrl}}/api/v1/organizations/{{organizationId}}"
+      }
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "organizationName", "value": "QUEUECARE Demo Organization" },
+    { "key": "organizationEmail", "value": "queuecare-demo@example.test" },
+    { "key": "facilityName", "value": "QUEUECARE Demo Facility" },
+    { "key": "departmentName", "value": "Khoa Nội tổng quát" }
+  ]
+}

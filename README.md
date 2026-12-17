@@ -4,7 +4,13 @@
 >
 > Nền tảng tìm kiếm bệnh viện, đặt lịch khám thông minh và quản lý luồng bệnh nhân, giúp kết nối người bệnh với cơ sở y tế, tối ưu quy trình tiếp nhận, khám chữa bệnh và điều phối hàng đợi.
 
-\<p align="center">   \<img src="[https://img.shields.io/badge/Project-QUEUECARE-2563EB?style=for-the-badge](https://img.shields.io/badge/Project-QUEUECARE-2563EB?style=for-the-badge)" alt="QUEUECARE"/>   \<img src="[https://img.shields.io/badge/Backend-Spring%20Boot-6DB33F?style=for-the-badge&logo=springboot&logoColor=white](https://img.shields.io/badge/Backend-Spring%20Boot-6DB33F?style=for-the-badge\&logo=springboot\&logoColor=white)" alt="Spring Boot"/>   \<img src="[https://img.shields.io/badge/Frontend-Next.js-000000?style=for-the-badge&logo=next.js&logoColor=white](https://img.shields.io/badge/Frontend-Next.js-000000?style=for-the-badge\&logo=next.js\&logoColor=white)" alt="Next.js"/>   \<img src="[https://img.shields.io/badge/Database-PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white](https://img.shields.io/badge/Database-PostgreSQL-4169E1?style=for-the-badge\&logo=postgresql\&logoColor=white)" alt="PostgreSQL"/>   \<img src="[https://img.shields.io/badge/Language-TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white](https://img.shields.io/badge/Language-TypeScript-3178C6?style=for-the-badge\&logo=typescript\&logoColor=white)" alt="TypeScript"/> \</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/Project-QUEUECARE-2563EB?style=for-the-badge" alt="QUEUECARE"/>
+  <img src="https://img.shields.io/badge/Backend-Spring%20Boot-6DB33F?style=for-the-badge&logo=springboot&logoColor=white" alt="Spring Boot"/>
+  <img src="https://img.shields.io/badge/Frontend-Next.js-000000?style=for-the-badge&logo=next.js&logoColor=white" alt="Next.js"/>
+  <img src="https://img.shields.io/badge/Database-PostgreSQL-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL"/>
+  <img src="https://img.shields.io/badge/Language-TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript"/>
+</p>
 
 ---
 

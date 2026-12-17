@@ -2,6 +2,7 @@ package org.example.queuecarebackend.identity.security;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.MalformedJwtException;
 import io.jsonwebtoken.security.Keys;
 import org.example.queuecarebackend.identity.entity.Account;
 import org.springframework.beans.factory.annotation.Value;
@@ -58,7 +59,11 @@ public class JwtService {
         var parser = Jwts.parser().verifyWith(key);
         if (issuer != null) parser.requireIssuer(issuer);
         if (audience != null) parser.requireAudience(audience);
-        return parser.build().parseSignedClaims(token).getPayload();
+        Claims claims = parser.build().parseSignedClaims(token).getPayload();
+        if (claims.getExpiration() == null) {
+            throw new MalformedJwtException("JWT expiration claim is required");
+        }
+        return claims;
     }
 
     public long getAccessTokenSeconds() {

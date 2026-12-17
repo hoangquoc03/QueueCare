@@ -646,35 +646,27 @@ cd QUEUECARE
 
 ### 7.3. Cấu hình Backend
 
-Di chuyển đến thư mục Backend:
+Mở Git Bash tại thư mục repository (thư mục chứa `gradlew`).
 
-```bash
-cd backend
-```
-
-Tạo file cấu hình môi trường từ file mẫu nếu repository đã cung cấp:
+Tạo file cấu hình local từ mẫu và thay thế tất cả giá trị placeholder bằng cấu hình riêng của môi trường:
 
 ```bash
 cp .env.example .env
 ```
 
-Cấu hình các thông tin cần thiết:
+Backend đọc các biến từ environment của process; Spring Boot không tự động nạp file `.env`. Trong Git Bash, nạp file đã cấu hình vào process shell hiện tại:
 
-```env
-SERVER_PORT=8080
-
-DB_URL=jdbc:postgresql://localhost:5432/queuecare
-DB_USERNAME=postgres
-DB_PASSWORD=your_database_password
-
-JWT_SECRET=your_secure_secret
-JWT_ACCESS_TOKEN_EXPIRATION=900000
-JWT_REFRESH_TOKEN_EXPIRATION=604800000
+```bash
+set -a
+source .env
+set +a
 ```
 
-Các tên biến trên là cấu hình tham khảo. Cần đồng bộ với tên biến thực tế trong `application.yml` và cấu hình Spring Boot của repository.
+Không commit `.env`; `.gitignore` loại trừ file này. `.env.example` chỉ chứa placeholder và không được dùng trực tiếp để chạy ứng dụng.
 
-Tạo database PostgreSQL:
+Production bắt buộc cấu hình `QUEUECARE_JWT_SECRET`, `QUEUECARE_JWT_ISSUER` và `QUEUECARE_JWT_AUDIENCE`. Backend sẽ không khởi động với profile `prod` nếu thiếu issuer hoặc audience. Các biến database và thời hạn token dùng tiền tố `QUEUECARE_` như trong `.env.example`.
+
+Chỉ tạo database một lần nếu môi trường local chưa có database:
 
 ```sql
 CREATE DATABASE queuecare;
@@ -685,13 +677,13 @@ Khởi chạy Backend bằng Gradle Wrapper:
 **Windows:**
 
 ```bash
-gradlew.bat bootRun
+./gradlew bootRun --args='--spring.profiles.active=prod'
 ```
 
 **Linux / macOS:**
 
 ```bash
-./gradlew bootRun
+./gradlew bootRun --args='--spring.profiles.active=prod'
 ```
 
 Build Backend:

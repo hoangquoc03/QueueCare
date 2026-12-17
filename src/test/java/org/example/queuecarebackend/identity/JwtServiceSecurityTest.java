@@ -1,14 +1,25 @@
 package org.example.queuecarebackend.identity;
 
 import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.MalformedJwtException;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import org.example.queuecarebackend.identity.entity.Account;
 import org.example.queuecarebackend.identity.entity.AccountRole;
 import org.example.queuecarebackend.identity.security.JwtService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.PropertiesPropertySource;
+import org.springframework.context.support.PropertySourcesPlaceholderConfigurer;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Date;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 
@@ -60,8 +71,35 @@ class JwtServiceSecurityTest {
     }
 
     @Test
+    void tokenWithoutExpirationClaimIsRejected() {
+        JwtService service = new JwtService(CLAIMS_TEST_SECRET, 15, "", "");
+        String token = Jwts.builder()
+                .subject(UUID.randomUUID().toString())
+                .issuedAt(new Date())
+                .signWith(Keys.hmacShaKeyFor(CLAIMS_TEST_SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+
+        assertThatThrownBy(() -> service.parseClaims(token))
+                .isInstanceOf(MalformedJwtException.class);
+    }
+
+    @Test
     void applicationContextFailsWhenJwtSecretPropertyIsMissing() {
         assertContextFailsToCreateJwtService(null, false);
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "QUEUECARE_JWT_SECRET", matches = ".{32,}")
+    void applicationContextBindsJwtSecretFromEnvironment() {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.register(JwtService.class);
+            context.refresh();
+
+            JwtService service = context.getBean(JwtService.class);
+            Account account = account();
+            assertThat(service.parseAccountId(service.generateAccessToken(account)))
+                    .isEqualTo(account.getId());
+        }
     }
 
     @Test
@@ -117,6 +155,64 @@ class JwtServiceSecurityTest {
 
         assertThatThrownBy(() -> verifier.parseClaims(token))
                 .isInstanceOf(JwtException.class);
+    }
+
+    @Test
+    void productionConfigurationRequiresIssuer() throws IOException {
+        assertProductionContextFails(false, true);
+    }
+
+    @Test
+    void productionConfigurationRequiresAudience() throws IOException {
+        assertProductionContextFails(true, false);
+    }
+
+    @Test
+    void productionConfigurationStartsWithIssuerAndAudience() throws IOException {
+        try (AnnotationConfigApplicationContext context = productionContext(true, true)) {
+            context.refresh();
+            assertThat(context.getBean(JwtService.class)).isNotNull();
+        }
+    }
+
+    private void assertProductionContextFails(boolean includeIssuer, boolean includeAudience) throws IOException {
+        try (AnnotationConfigApplicationContext context = productionContext(includeIssuer, includeAudience)) {
+            assertThatThrownBy(context::refresh)
+                    .isInstanceOf(RuntimeException.class);
+        }
+    }
+
+    private AnnotationConfigApplicationContext productionContext(boolean includeIssuer, boolean includeAudience)
+            throws IOException {
+        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
+        context.getEnvironment().getPropertySources().remove("systemEnvironment");
+        context.getEnvironment().getPropertySources().remove("systemProperties");
+        Properties productionProperties = new Properties();
+        try (var input = getClass().getClassLoader().getResourceAsStream("application-prod.properties")) {
+            if (input == null) {
+                throw new IllegalStateException("Production JWT properties are missing from test classpath");
+            }
+            productionProperties.load(input);
+        }
+        context.getEnvironment().getPropertySources().addFirst(
+                new PropertiesPropertySource("production-properties", productionProperties)
+        );
+        Map<String, Object> environment = new HashMap<>();
+        environment.put("queuecare.jwt.secret", CLAIMS_TEST_SECRET);
+        environment.put("QUEUECARE_JWT_ISSUER", CLAIMS_TEST_ISSUER);
+        environment.put("QUEUECARE_JWT_AUDIENCE", CLAIMS_TEST_AUDIENCE);
+        if (!includeIssuer) {
+            environment.remove("QUEUECARE_JWT_ISSUER");
+        }
+        if (!includeAudience) {
+            environment.remove("QUEUECARE_JWT_AUDIENCE");
+        }
+        context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("test-environment", environment));
+        PropertySourcesPlaceholderConfigurer placeholders = new PropertySourcesPlaceholderConfigurer();
+        placeholders.setEnvironment(context.getEnvironment());
+        context.addBeanFactoryPostProcessor(placeholders);
+        context.register(JwtService.class);
+        return context;
     }
 
     private void assertContextFailsToCreateJwtService(String secret, boolean setSecretProperty) {

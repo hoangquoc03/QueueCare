@@ -4,6 +4,8 @@ import org.example.queuecarebackend.common.exception.BusinessException;
 import org.example.queuecarebackend.common.exception.DuplicateResourceException;
 import org.example.queuecarebackend.common.exception.ResourceNotFoundException;
 import org.example.queuecarebackend.common.response.PageResponse;
+import org.example.queuecarebackend.facility.entity.Facility;
+import org.example.queuecarebackend.facility.repository.FacilityRepository;
 import org.example.queuecarebackend.identity.dto.AccountResponse;
 import org.example.queuecarebackend.identity.dto.AdminCreateUserRequest;
 import org.example.queuecarebackend.identity.dto.AdminUpdateUserRequest;
@@ -17,6 +19,7 @@ import org.example.queuecarebackend.identity.entity.AdminScope;
 import org.example.queuecarebackend.identity.repository.AccountRepository;
 import org.example.queuecarebackend.identity.repository.RefreshTokenRepository;
 import org.example.queuecarebackend.identity.security.SessionRevocationService;
+import org.example.queuecarebackend.organization.repository.OrganizationRepository;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -32,6 +35,8 @@ import java.util.UUID;
 @Service
 public class AdministrativeUserService {
     private final AccountRepository accountRepository;
+    private final OrganizationRepository organizationRepository;
+    private final FacilityRepository facilityRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthorizationService authorizationService;
@@ -40,6 +45,8 @@ public class AdministrativeUserService {
 
     public AdministrativeUserService(
             AccountRepository accountRepository,
+            OrganizationRepository organizationRepository,
+            FacilityRepository facilityRepository,
             RefreshTokenRepository refreshTokenRepository,
             PasswordEncoder passwordEncoder,
             AuthorizationService authorizationService,
@@ -47,6 +54,8 @@ public class AdministrativeUserService {
             SessionRevocationService sessionRevocationService
     ) {
         this.accountRepository = accountRepository;
+        this.organizationRepository = organizationRepository;
+        this.facilityRepository = facilityRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.passwordEncoder = passwordEncoder;
         this.authorizationService = authorizationService;
@@ -86,6 +95,7 @@ public class AdministrativeUserService {
         AccountRole role = request.role() == null ? AccountRole.ROLE_USER : request.role();
         if (role == AccountRole.ROLE_ADMIN) {
             authorizationService.requireSystemAdmin();
+            validateAdminScope(request.adminScope(), request.organizationId(), request.facilityId());
         } else {
             enforceUserCreationScope(actor, request.organizationId(), request.facilityId());
         }
@@ -98,12 +108,7 @@ public class AdministrativeUserService {
         account.changeStatus(request.status() == null ? AccountStatus.ACTIVE : request.status());
         account.setRoles(Set.of(role));
         if (role == AccountRole.ROLE_ADMIN) {
-            account.assignAdminScope(
-                    request.adminScope(),
-                    request.organizationId(),
-                    request.facilityId()
-            );
-            validateAdminScope(request.adminScope(), request.organizationId(), request.facilityId());
+            account.assignAdminScope(request.adminScope(), request.organizationId(), request.facilityId());
         } else if (actor.getAdminScope() == AdminScope.ORGANIZATION) {
             account.setManagementScope(request.organizationId(), null);
         } else if (actor.getAdminScope() == AdminScope.FACILITY) {
@@ -189,11 +194,17 @@ public class AdministrativeUserService {
 
     private boolean isInScope(Account actor, Account target) {
         if (actor.getAdminScope() == AdminScope.SYSTEM) return true;
+        if (target.getRoles().contains(AccountRole.ROLE_ADMIN)
+                && target.getAdminScope() == AdminScope.SYSTEM) {
+            return false;
+        }
         if (actor.getAdminScope() == AdminScope.ORGANIZATION) {
-            return actor.getOrganizationId().equals(target.getOrganizationId());
+            return actor.getOrganizationId() != null
+                    && actor.getOrganizationId().equals(target.getOrganizationId());
         }
         if (actor.getAdminScope() == AdminScope.FACILITY) {
-            return actor.getFacilityId().equals(target.getFacilityId());
+            return actor.getFacilityId() != null
+                    && actor.getFacilityId().equals(target.getFacilityId());
         }
         return false;
     }
@@ -213,11 +224,12 @@ public class AdministrativeUserService {
 
     private void enforceUserCreationScope(Account actor, UUID organizationId, UUID facilityId) {
         if (actor.getAdminScope() == AdminScope.ORGANIZATION
-                && !actor.getOrganizationId().equals(organizationId)) {
+                && (actor.getOrganizationId() == null || !actor.getOrganizationId().equals(organizationId))) {
             throw new BusinessException("Người dùng nằm ngoài phạm vi tổ chức", HttpStatus.FORBIDDEN);
         }
         if (actor.getAdminScope() == AdminScope.FACILITY
-                && (facilityId == null || !actor.getFacilityId().equals(facilityId))) {
+                && (actor.getFacilityId() == null || facilityId == null
+                || !actor.getFacilityId().equals(facilityId))) {
             throw new BusinessException("Người dùng nằm ngoài phạm vi cơ sở", HttpStatus.FORBIDDEN);
         }
     }
@@ -226,11 +238,35 @@ public class AdministrativeUserService {
         if (scope == null) {
             throw new BusinessException("Phải chỉ định phạm vi quản trị", HttpStatus.BAD_REQUEST);
         }
-        if (scope == AdminScope.ORGANIZATION && organizationId == null) {
-            throw new BusinessException("Thiếu tổ chức quản lý", HttpStatus.BAD_REQUEST);
+        if (scope == AdminScope.SYSTEM) {
+            if (organizationId != null || facilityId != null) {
+                throw new BusinessException("Quản trị viên hệ thống không được gán tổ chức hoặc cơ sở",
+                        HttpStatus.BAD_REQUEST);
+            }
+            return;
         }
-        if (scope == AdminScope.FACILITY && facilityId == null) {
-            throw new BusinessException("Thiếu cơ sở quản lý", HttpStatus.BAD_REQUEST);
+        if (scope == AdminScope.ORGANIZATION) {
+            if (organizationId == null) {
+                throw new BusinessException("Thiếu tổ chức quản lý", HttpStatus.BAD_REQUEST);
+            }
+            if (facilityId != null) {
+                throw new BusinessException("Quản trị viên tổ chức không được gán cơ sở",
+                        HttpStatus.BAD_REQUEST);
+            }
+            if (!organizationRepository.existsById(organizationId)) {
+                throw new BusinessException("Tổ chức quản lý không tồn tại", HttpStatus.BAD_REQUEST);
+            }
+            return;
+        }
+        if (organizationId == null || facilityId == null) {
+            throw new BusinessException("Quản trị viên cơ sở phải có tổ chức và cơ sở quản lý",
+                    HttpStatus.BAD_REQUEST);
+        }
+        Facility facility = facilityRepository.findById(facilityId)
+                .orElseThrow(() -> new BusinessException("Cơ sở quản lý không tồn tại", HttpStatus.BAD_REQUEST));
+        if (facility.getOrganization() == null
+                || !organizationId.equals(facility.getOrganization().getId())) {
+            throw new BusinessException("Tổ chức quản lý không khớp với cơ sở", HttpStatus.BAD_REQUEST);
         }
     }
 

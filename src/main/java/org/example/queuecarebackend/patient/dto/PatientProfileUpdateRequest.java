@@ -1,0 +1,34 @@
+package org.example.queuecarebackend.patient.dto;
+
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.PastOrPresent;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import org.example.queuecarebackend.patient.entity.PatientGender;
+
+import java.time.LocalDate;
+
+public record PatientProfileUpdateRequest(
+        @Pattern(regexp = "(?s).*\\S.*", message = "Họ tên không được để trống")
+        @Size(max = 150, message = "Họ tên không được vượt quá 150 ký tự")
+        String fullName,
+
+        @PastOrPresent(message = "Ngày sinh không được ở tương lai")
+        LocalDate dateOfBirth,
+
+        PatientGender gender,
+
+        @Pattern(
+                regexp = "^$|^\\+?[0-9][0-9 ()-]{6,19}$",
+                message = "Số điện thoại không hợp lệ"
+        )
+        String phone,
+
+        @Email(message = "Email không đúng định dạng")
+        @Size(max = 254, message = "Email không được vượt quá 254 ký tự")
+        String email,
+
+        @Size(max = 500, message = "Địa chỉ không được vượt quá 500 ký tự")
+        String address
+) {
+}

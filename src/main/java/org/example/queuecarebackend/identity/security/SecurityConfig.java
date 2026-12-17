@@ -52,7 +52,7 @@ public class SecurityConfig {
                                         "Yêu cầu xác thực"))
                         .accessDeniedHandler((request, response, exception) ->
                                 writeError(response, request.getRequestURI(), HttpServletResponse.SC_FORBIDDEN,
-                                        "Không có quyền truy cập")))
+                                        "Bạn không có quyền thực hiện thao tác này")))
                 .addFilterBefore(correlationIdFilter,
                         UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter,

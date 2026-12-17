@@ -1,0 +1,623 @@
+{
+  "info": {
+    "_postman_id": "queuecare-patient-profile",
+    "name": "QUEUECARE - Patient Profile",
+    "description": "Patient profile API checks. Use synthetic data only. Set access tokens and account IDs in collection variables; do not put real passwords, JWTs, or patient data in the collection.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00 - Health",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "01 - USER: Create Profile",
+      "item": [
+        {
+          "name": "Login USER and save collection access token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('USER login succeeded', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.collectionVariables.set('patientUserAccessToken', pm.response.json().data.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/auth/login"
+          }
+        },
+        {
+          "name": "Get current USER account ID for admin support requests",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Current account ID saved', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.collectionVariables.set('ownerAccountId', pm.response.json().data.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientUserAccessToken}}", "type": "string" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/auth/me"
+          }
+        },
+        {
+          "name": "Create profile as current USER",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Profile created', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.collectionVariables.set('patientId', data.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientUserAccessToken}}", "type": "string" }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Test Patient One\",\n  \"dateOfBirth\": \"1990-01-15\",\n  \"gender\": \"UNKNOWN\",\n  \"phone\": \"+10000000000\",\n  \"email\": \"synthetic.patient@example.test\",\n  \"address\": \"Test Address\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/patients"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - USER: List & Detail",
+      "item": [
+        {
+          "name": "List own profiles",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientUserAccessToken}}", "type": "string" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/patients?page=0&size=20"
+          }
+        },
+        {
+          "name": "Read own profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientUserAccessToken}}", "type": "string" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/patients/{{patientId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 - USER: Update Profile",
+      "item": [
+        {
+          "name": "Update allowed profile fields",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientUserAccessToken}}", "type": "string" }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Test Patient One Updated\",\n  \"address\": \"Updated Test Address\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/patients/{{patientId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 - USER: IDOR / Security",
+      "item": [
+        {
+          "name": "Login second synthetic USER and save collection access token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Second USER login succeeded', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.collectionVariables.set('patientUser2AccessToken', pm.response.json().data.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{user2Email}}\",\n  \"password\": \"{{user2Password}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/auth/login"
+          }
+        },
+        {
+          "name": "Get second USER account ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Second account ID saved', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.collectionVariables.set('otherAccountId', pm.response.json().data.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientUser2AccessToken}}", "type": "string" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/auth/me"
+          }
+        },
+        {
+          "name": "Create profile as second USER and save ID for IDOR tests",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Second USER profile created', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  pm.collectionVariables.set('otherPatientId', pm.response.json().data.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientUser2AccessToken}}", "type": "string" }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Test Patient Two\",\n  \"dateOfBirth\": \"1991-02-16\",\n  \"gender\": \"UNKNOWN\",\n  \"email\": \"synthetic.patient.two@example.test\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/patients"
+          }
+        },
+        {
+          "name": "Read another user's profile (expect 404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientUserAccessToken}}", "type": "string" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/patients/{{otherPatientId}}"
+          }
+        },
+        {
+          "name": "Patch another user's profile (expect 404)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientUserAccessToken}}", "type": "string" }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Should Not Update\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/patients/{{otherPatientId}}"
+          }
+        },
+        {
+          "name": "Try to supply a different owner (expect current owner is retained)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientUserAccessToken}}", "type": "string" }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Test Patient Spoof Check\",\n  \"dateOfBirth\": \"1992-02-02\",\n  \"gender\": \"UNKNOWN\",\n  \"accountId\": \"{{otherAccountId}}\",\n  \"patientCode\": \"CLIENT-CONTROLLED\",\n  \"status\": \"INACTIVE\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/patients"
+          }
+        },
+        {
+          "name": "USER cannot list admin profiles (expect 403)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientUserAccessToken}}", "type": "string" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/admin/patients"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 - SYSTEM ADMIN: Management",
+      "item": [
+        {
+          "name": "Login SYSTEM ADMIN and save collection access token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('SYSTEM ADMIN login succeeded', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.collectionVariables.set('patientSystemAdminAccessToken', pm.response.json().data.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{bootstrapAdminEmail}}\",\n  \"password\": \"{{bootstrapAdminPassword}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/auth/login"
+          }
+        },
+        {
+          "name": "List all profiles",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientSystemAdminAccessToken}}", "type": "string" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/admin/patients?page=0&size=20"
+          }
+        },
+        {
+          "name": "Read profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientSystemAdminAccessToken}}", "type": "string" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/admin/patients/{{patientId}}"
+          }
+        },
+        {
+          "name": "Create profile for an account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Admin profile created', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.collectionVariables.set('adminCreatedPatientId', data.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientSystemAdminAccessToken}}", "type": "string" }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accountId\": \"{{ownerAccountId}}\",\n  \"fullName\": \"Admin Created Test Patient\",\n  \"dateOfBirth\": \"1985-05-10\",\n  \"gender\": \"UNKNOWN\",\n  \"email\": \"admin.created.patient@example.test\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/admin/patients"
+          }
+        },
+        {
+          "name": "Update profile fields",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientSystemAdminAccessToken}}", "type": "string" }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"address\": \"Admin Updated Test Address\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/admin/patients/{{adminCreatedPatientId}}"
+          }
+        },
+        {
+          "name": "Deactivate profile without deleting it",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientSystemAdminAccessToken}}", "type": "string" }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"INACTIVE\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/admin/patients/{{adminCreatedPatientId}}/status"
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 - Scope Authorization",
+      "item": [
+        {
+          "name": "Login ORGANIZATION ADMIN and save collection access token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ORGANIZATION ADMIN login succeeded', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.collectionVariables.set('patientOrganizationAdminAccessToken', pm.response.json().data.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{organizationAdminEmail}}\",\n  \"password\": \"{{organizationAdminPassword}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/auth/login"
+          }
+        },
+        {
+          "name": "Login FACILITY ADMIN and save collection access token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('FACILITY ADMIN login succeeded', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.collectionVariables.set('patientFacilityAdminAccessToken', pm.response.json().data.accessToken);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{facilityAdminEmail}}\",\n  \"password\": \"{{facilityAdminPassword}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/auth/login"
+          }
+        },
+        {
+          "name": "ORGANIZATION ADMIN cannot list all patient profiles (expect 403)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientOrganizationAdminAccessToken}}", "type": "string" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/admin/patients"
+          }
+        },
+        {
+          "name": "FACILITY ADMIN cannot list all patient profiles (expect 403)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientFacilityAdminAccessToken}}", "type": "string" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/admin/patients"
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 - Validation",
+      "item": [
+        {
+          "name": "Future date of birth (expect 400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientUserAccessToken}}", "type": "string" }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Synthetic Future Date Test\",\n  \"dateOfBirth\": \"2099-01-01\",\n  \"gender\": \"UNKNOWN\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/patients"
+          }
+        },
+        {
+          "name": "Invalid email (expect 400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{patientUserAccessToken}}", "type": "string" }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Synthetic Invalid Email Test\",\n  \"dateOfBirth\": \"1991-04-04\",\n  \"gender\": \"UNKNOWN\",\n  \"email\": \"not-an-email\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/patients"
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080", "type": "string" },
+    { "key": "patientUserAccessToken", "value": "", "type": "string" },
+    { "key": "patientUser2AccessToken", "value": "", "type": "string" },
+    { "key": "patientSystemAdminAccessToken", "value": "", "type": "string" },
+    { "key": "patientOrganizationAdminAccessToken", "value": "", "type": "string" },
+    { "key": "patientFacilityAdminAccessToken", "value": "", "type": "string" },
+    { "key": "ownerAccountId", "value": "", "type": "string" },
+    { "key": "otherAccountId", "value": "", "type": "string" },
+    { "key": "patientId", "value": "", "type": "string" },
+    { "key": "otherPatientId", "value": "", "type": "string" },
+    { "key": "adminCreatedPatientId", "value": "", "type": "string" }
+  ]
+}

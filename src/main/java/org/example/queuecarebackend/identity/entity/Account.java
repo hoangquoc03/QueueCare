@@ -80,6 +80,12 @@ public class Account extends AuditableEntity {
     }
 
     public void assignAdminScope(AdminScope scope, UUID organizationId, UUID facilityId) {
+        if (scope == null
+                || (scope == AdminScope.SYSTEM && (organizationId != null || facilityId != null))
+                || (scope == AdminScope.ORGANIZATION && (organizationId == null || facilityId != null))
+                || (scope == AdminScope.FACILITY && (organizationId == null || facilityId == null))) {
+            throw new IllegalArgumentException("Invalid admin scope assignment");
+        }
         this.adminScope = scope;
         this.organizationId = organizationId;
         this.facilityId = facilityId;

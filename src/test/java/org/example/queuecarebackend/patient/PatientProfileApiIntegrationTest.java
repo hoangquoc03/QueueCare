@@ -14,6 +14,7 @@ import org.example.queuecarebackend.patient.entity.PatientProfileStatus;
 import org.example.queuecarebackend.patient.repository.PatientProfileRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterEach;
+import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -25,6 +26,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 
@@ -59,6 +61,9 @@ class PatientProfileApiIntegrationTest {
 
     @Autowired
     private PatientProfileRepository patientProfileRepository;
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private JwtService jwtService;
@@ -263,6 +268,42 @@ class PatientProfileApiIntegrationTest {
     }
 
     @Test
+    void patchResponsesContainThePersistedUpdatedAtForOwnerAndAdminEndpoints() throws Exception {
+        Account owner = createUser();
+        Account admin = createAdmin(AdminScope.SYSTEM);
+        PatientProfile profile = saveProfile(owner, "Timestamp Patient");
+        String adminToken = bearer(admin);
+
+        Thread.sleep(3);
+        String ownerUpdate = mockMvc.perform(patch("/api/v1/patients/{id}", profile.getId())
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"Owner Updated Patient\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertResponseTimestampMatchesStoredProfile(ownerUpdate, profile);
+
+        Thread.sleep(3);
+        String adminUpdate = mockMvc.perform(patch("/api/v1/admin/patients/{id}", profile.getId())
+                        .header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"Admin Updated Patient\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertResponseTimestampMatchesStoredProfile(adminUpdate, profile);
+
+        Thread.sleep(3);
+        String statusUpdate = mockMvc.perform(patch(
+                        "/api/v1/admin/patients/{id}/status", profile.getId())
+                        .header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"INACTIVE\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertResponseTimestampMatchesStoredProfile(statusUpdate, profile);
+    }
+
+    @Test
     void organizationAndFacilityAdminsCannotUseSystemAdminApi() throws Exception {
         Account organizationAdmin = createAdmin(AdminScope.ORGANIZATION);
         Account facilityAdmin = createAdmin(AdminScope.FACILITY);
@@ -401,6 +442,14 @@ class PatientProfileApiIntegrationTest {
                 null,
                 null
         ));
+    }
+
+    private void assertResponseTimestampMatchesStoredProfile(String response, PatientProfile profile) {
+        Instant responseTimestamp = Instant.parse(
+                com.jayway.jsonpath.JsonPath.read(response, "$.data.updatedAt")
+        );
+        entityManager.refresh(profile);
+        assertThat(responseTimestamp).isEqualTo(profile.getUpdatedAt());
     }
 
     private String bearer(Account account) {

@@ -276,12 +276,9 @@ public class AdministrativeUserService {
                 || newStatus == AccountStatus.ACTIVE) {
             return false;
         }
-        long activeSystemAdmins = accountRepository.findAll().stream()
-                .filter(candidate -> candidate.getStatus() == AccountStatus.ACTIVE)
-                .filter(candidate -> candidate.getRoles().contains(AccountRole.ROLE_ADMIN))
-                .filter(candidate -> candidate.getAdminScope() == AdminScope.SYSTEM)
-                .count();
-        return activeSystemAdmins <= 1;
+        return accountRepository.findActiveSystemAdminsForUpdate(
+                AccountStatus.ACTIVE, AdminScope.SYSTEM, AccountRole.ROLE_ADMIN
+        ).size() <= 1;
     }
 
     private boolean isLastActiveSystemAdminAfterRoleChange(Account account) {
@@ -290,12 +287,9 @@ public class AdministrativeUserService {
                 || account.getAdminScope() != AdminScope.SYSTEM) {
             return false;
         }
-        long activeSystemAdmins = accountRepository.findAll().stream()
-                .filter(candidate -> candidate.getStatus() == AccountStatus.ACTIVE)
-                .filter(candidate -> candidate.getRoles().contains(AccountRole.ROLE_ADMIN))
-                .filter(candidate -> candidate.getAdminScope() == AdminScope.SYSTEM)
-                .count();
-        return activeSystemAdmins <= 1;
+        return accountRepository.findActiveSystemAdminsForUpdate(
+                AccountStatus.ACTIVE, AdminScope.SYSTEM, AccountRole.ROLE_ADMIN
+        ).size() <= 1;
     }
 
     private void audit(Account actor, String action, Account target, String result) {

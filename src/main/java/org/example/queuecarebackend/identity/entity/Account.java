@@ -10,6 +10,7 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import org.hibernate.annotations.DynamicUpdate;
 import org.example.queuecarebackend.common.persistence.AuditableEntity;
 
 import java.util.EnumSet;
@@ -17,6 +18,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @Entity
+@DynamicUpdate
 @Table(name = "accounts", uniqueConstraints = @UniqueConstraint(name = "uk_accounts_email", columnNames = "email"))
 public class Account extends AuditableEntity {
     @Column(nullable = false, length = 254)
@@ -51,6 +53,9 @@ public class Account extends AuditableEntity {
     @Column(name = "facility_id")
     private UUID facilityId;
 
+    @Column(name = "session_version")
+    private Long sessionVersion = 0L;
+
     protected Account() {
     }
 
@@ -68,6 +73,10 @@ public class Account extends AuditableEntity {
 
     public void changePassword(String passwordHash) {
         this.passwordHash = passwordHash;
+    }
+
+    public long getSessionVersion() {
+        return sessionVersion == null ? 0L : sessionVersion;
     }
 
     public void changeStatus(AccountStatus status) {

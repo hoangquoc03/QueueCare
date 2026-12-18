@@ -41,16 +41,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             try {
                 var claims = jwtService.parseClaims(token);
                 UUID accountId = UUID.fromString(claims.getSubject());
-                java.time.Instant issuedAt = claims.getIssuedAt() == null
-                        ? null
-                        : claims.getIssuedAt().toInstant();
-                if (!sessionRevocationService.isTokenCurrent(accountId, issuedAt)) {
-                    SecurityContextHolder.clearContext();
-                    filterChain.doFilter(request, response);
-                    return;
-                }
+                Object claimValue = claims.get("sessionVersion");
+                long tokenSessionVersion = claimValue == null
+                        ? 0L
+                        : claimValue instanceof Number number ? number.longValue() : -1L;
                 Account account = accountRepository.findById(accountId).orElse(null);
-                if (account != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+                if (account == null || tokenSessionVersion < 0
+                        || !sessionRevocationService.isTokenCurrent(account, tokenSessionVersion)) {
+                    SecurityContextHolder.clearContext();
+                } else if (SecurityContextHolder.getContext().getAuthentication() == null) {
                     AccountPrincipal principal = new AccountPrincipal(account);
                     if (principal.isEnabled()) {
                         UsernamePasswordAuthenticationToken authentication =

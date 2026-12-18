@@ -10,7 +10,6 @@ import org.example.queuecarebackend.identity.entity.RefreshToken;
 import org.example.queuecarebackend.identity.repository.AccountRepository;
 import org.example.queuecarebackend.identity.repository.RefreshTokenRepository;
 import org.example.queuecarebackend.identity.security.JwtService;
-import org.example.queuecarebackend.identity.security.SessionRevocationService;
 import org.example.queuecarebackend.identity.service.AuthenticationService;
 import org.example.queuecarebackend.identity.service.AuditService;
 import org.example.queuecarebackend.identity.service.AuthorizationService;
@@ -71,9 +70,6 @@ class AuthenticationPasswordPersistenceTest {
     @Autowired
     private JwtService jwtService;
 
-    @Autowired
-    private SessionRevocationService sessionRevocationService;
-
     @Test
     void changePasswordPersistsHashAndInvalidatesPreviousCredentialsAndSessions() throws Exception {
         Account account = createAccount(OLD_PASSWORD);
@@ -81,7 +77,6 @@ class AuthenticationPasswordPersistenceTest {
         when(jwtService.generateAccessToken(any(Account.class))).thenReturn("test-access-token");
         when(jwtService.getAccessTokenSeconds()).thenReturn(900L);
 
-        Instant oldSessionIssuedAt = Instant.now().minusSeconds(10);
         RefreshToken oldRefreshToken = refreshTokenRepository.saveAndFlush(new RefreshToken(
                 account,
                 hash(RAW_REFRESH_TOKEN),
@@ -97,15 +92,13 @@ class AuthenticationPasswordPersistenceTest {
         assertThatThrownBy(() -> authenticationService.login(new LoginRequest(account.getEmail(), OLD_PASSWORD)))
                 .isInstanceOf(BusinessException.class);
         assertThat(refreshTokenRepository.findById(oldRefreshToken.getId()).orElseThrow().isRevoked()).isTrue();
-        assertThat(sessionRevocationService.isTokenCurrent(account.getId(), oldSessionIssuedAt)).isFalse();
+        assertThat(reloaded.getSessionVersion()).isEqualTo(1L);
     }
 
     @Test
     void incorrectCurrentPasswordLeavesPersistedPasswordAndSessionsUnchanged() {
         Account account = createAccount(OLD_PASSWORD);
         when(authorizationService.currentAccount()).thenReturn(account);
-        Instant oldSessionIssuedAt = Instant.now().minusSeconds(10);
-
         assertThatThrownBy(() -> authenticationService.changePassword(
                 new ChangePasswordRequest("Incorrect-Test-Password", NEW_PASSWORD)))
                 .isInstanceOf(BusinessException.class)
@@ -114,7 +107,7 @@ class AuthenticationPasswordPersistenceTest {
         Account reloaded = accountRepository.findById(account.getId()).orElseThrow();
         assertThat(passwordEncoder.matches(OLD_PASSWORD, reloaded.getPasswordHash())).isTrue();
         assertThat(passwordEncoder.matches(NEW_PASSWORD, reloaded.getPasswordHash())).isFalse();
-        assertThat(sessionRevocationService.isTokenCurrent(account.getId(), oldSessionIssuedAt)).isTrue();
+        assertThat(reloaded.getSessionVersion()).isZero();
     }
 
     @Test

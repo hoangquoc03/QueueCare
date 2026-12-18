@@ -646,57 +646,81 @@ cd QUEUECARE
 
 ### 7.3. Cấu hình Backend
 
-Mở Git Bash tại thư mục repository (thư mục chứa `gradlew`).
+#### Cấu hình PostgreSQL và environment variables
 
-Tạo file cấu hình local từ mẫu và thay thế tất cả giá trị placeholder bằng cấu hình riêng của môi trường:
+Mở Git Bash tại thư mục repository (thư mục chứa `gradlew`). Spring Boot đọc environment của process; nó **không tự động nạp** file `.env`.
+
+| Environment variable | Bắt buộc? | Giá trị mặc định / cách sử dụng |
+|---|---|---|
+| `SPRING_DATASOURCE_URL` | Không, nếu dùng URL mặc định | Spring Boot override cho `spring.datasource.url`; mặc định khai báo trong `application.properties` là `jdbc:postgresql://localhost:5432/queuecare`. |
+| `QUEUECARE_DB_USERNAME` | Không theo cấu hình hiện tại | Mặc định là `postgres`. Hãy cấu hình role riêng cho ứng dụng; không nên dùng PostgreSQL superuser. |
+| `QUEUECARE_DB_PASSWORD` | Không theo cấu hình hiện tại | Mặc định rỗng. Cần đặt giá trị đúng cho database local; không dùng mặc định này trong môi trường triển khai. |
+| `QUEUECARE_JWT_SECRET` | **Có, mọi profile** | Không có mặc định; cần ít nhất 32 ký tự. Không đưa secret vào source, collection hoặc log. |
+| `QUEUECARE_JWT_ISSUER` | **Có trong profile `prod`** | Không có giá trị mặc định trong `application-prod.properties`; ở profile thường mặc định rỗng. |
+| `QUEUECARE_JWT_AUDIENCE` | **Có trong profile `prod`** | Không có giá trị mặc định trong `application-prod.properties`; ở profile thường mặc định rỗng. |
+| `QUEUECARE_ACCESS_TOKEN_MINUTES` | Không | Mặc định `15` phút. |
+| `QUEUECARE_REFRESH_TOKEN_DAYS` | Không | Mặc định `7` ngày. |
+| `QUEUECARE_BOOTSTRAP_SYSTEM_ADMIN_EMAIL` | Không | Mặc định rỗng; nếu email hoặc password bootstrap để trống thì không tạo bootstrap admin. |
+| `QUEUECARE_BOOTSTRAP_SYSTEM_ADMIN_PASSWORD` | Không | Mặc định rỗng; khi dùng phải dài ít nhất 10 ký tự. Chỉ tạo tài khoản nếu email đó chưa tồn tại. |
+
+`SPRING_DATASOURCE_URL` là tên environment property override chuẩn của Spring Boot, không phải placeholder riêng trong `application.properties`. Riêng PostgreSQL integration test còn dùng `DB_URL` làm **điều kiện bật test**, nhưng `DB_URL` không cấu hình URL datasource.
+
+Tạo file local từ mẫu chỉ khi chưa có `.env` (không ghi đè cấu hình local hiện tại), rồi thay placeholder bằng cấu hình riêng:
 
 ```bash
-cp .env.example .env
+test -f .env || cp .env.example .env
 ```
 
-Backend đọc các biến từ environment của process; Spring Boot không tự động nạp file `.env`. Trong Git Bash, nạp file đã cấu hình vào process shell hiện tại:
+`.env.example` hiện không khai báo `SPRING_DATASOURCE_URL`; nếu cần URL khác mặc định, thêm biến đó vào `.env` local. Nạp `.env` trong Git Bash cho process hiện tại và khởi động bằng Gradle Wrapper:
 
 ```bash
 set -a
 source .env
 set +a
+./gradlew.bat bootRun
 ```
 
-Không commit `.env`; `.gitignore` loại trừ file này. `.env.example` chỉ chứa placeholder và không được dùng trực tiếp để chạy ứng dụng.
+Các giá trị trong `.env` phải là cú pháp shell-compatible; đặt trong dấu nháy nếu có ký tự đặc biệt. `.env` và `.env.*` bị `.gitignore` loại trừ, còn `.env.example` được cho phép track. Không dùng placeholder mẫu làm credential thật.
 
-Production bắt buộc cấu hình `QUEUECARE_JWT_SECRET`, `QUEUECARE_JWT_ISSUER` và `QUEUECARE_JWT_AUDIENCE`. Backend sẽ không khởi động với profile `prod` nếu thiếu issuer hoặc audience. Các biến database và thời hạn token dùng tiền tố `QUEUECARE_` như trong `.env.example`.
+Trong profile `prod`, issuer và audience bắt buộc. Đối với database, cấu hình username/password explicit cho role ứng dụng; fallback hiện tại (`postgres` và password rỗng) chỉ phản ánh cấu hình mặc định trong source, không phải cấu hình production khuyến nghị.
 
-Chỉ tạo database một lần nếu môi trường local chưa có database:
+#### Schema trước khi triển khai session revocation
 
-```sql
-CREATE DATABASE queuecare;
-```
+Session revocation hiện dùng cột `accounts.session_version`. Schema PostgreSQL phải được cập nhật để có cột này **trước khi triển khai phiên bản backend mới**; nếu thiếu, thao tác phát hành hoặc kiểm tra session có thể lỗi. Không dựa vào việc ứng dụng tự cập nhật schema ở production. Thay đổi schema cần được thực hiện và xác minh riêng theo quy trình database được phê duyệt; hướng dẫn này không chạy migration hay thay đổi database.
 
-Khởi chạy Backend bằng Gradle Wrapper:
+#### Chạy PostgreSQL integration test
 
-**Windows:**
+`PostgreSqlPersistenceIntegrationTest` chỉ được kích hoạt khi environment variable `DB_URL` khớp `jdbc:postgresql:.+` (xem `@EnabledIfEnvironmentVariable`). Test cần thêm `SPRING_DATASOURCE_URL` trỏ tới database test và `QUEUECARE_DB_USERNAME` / `QUEUECARE_DB_PASSWORD` có quyền kết nối. `DB_URL` chỉ là gate; nếu chỉ đặt `DB_URL`, datasource vẫn lấy URL mặc định hoặc override `SPRING_DATASOURCE_URL`. Test không tự chạy với PostgreSQL trong `./gradlew.bat test` nếu điều kiện trên không thỏa. Dependency PostgreSQL là runtime dependency; H2 được khai báo cho test. Build hiện không khai báo Testcontainers.
+
+Ví dụ trong Git Bash, trước khi chạy test trên database PostgreSQL **dành riêng cho test**:
 
 ```bash
-./gradlew bootRun --args='--spring.profiles.active=prod'
+export DB_URL="jdbc:postgresql://localhost:5432/queuecare_test"
+export SPRING_DATASOURCE_URL="$DB_URL"
+# Export QUEUECARE_DB_USERNAME and QUEUECARE_DB_PASSWORD from a secure local source.
+./gradlew.bat test --tests org.example.queuecarebackend.integration.PostgreSqlPersistenceIntegrationTest
 ```
 
-**Linux / macOS:**
+Chỉ chạy test này trên database PostgreSQL riêng dành cho test; test hiện dùng `@Transactional` rollback dữ liệu của test. Không trỏ tới database production hoặc database có dữ liệu cần bảo toàn.
+
+#### Build và test
 
 ```bash
-./gradlew bootRun --args='--spring.profiles.active=prod'
+./gradlew.bat test
+./gradlew.bat build
 ```
 
-Build Backend:
+Các lệnh trên dùng Git Bash trên Windows. Unit/integration tests dùng H2 không yêu cầu PostgreSQL. PostgreSQL integration test chỉ chạy theo điều kiện `DB_URL` nêu trên.
 
-```bash
-./gradlew clean build
-```
+#### Postman collections
 
-Chạy kiểm thử:
+Các collection hiện có:
 
-```bash
-./gradlew test
-```
+- `postman/QUEUECARE-Foundation-MasterData.postman_collection.json` — health, readiness và CRUD Organization/Facility/Department; dùng cùng `postman/QUEUECARE-Local.postman_environment.json`.
+- `postman/QUEUECARE-Identity-RBAC.postman_collection.json` — login/registration, USER và các scope admin, kiểm tra IDOR, refresh rotation và logout. Cần tự cấu hình các test account/fixture trong Postman environment; collection mô tả việc dùng dữ liệu synthetic.
+- `postman/QUEUECARE-Patient-Profile.postman_collection.json` — patient profile, ownership/IDOR, admin scope và validation; dùng dữ liệu synthetic và variables được collection yêu cầu.
+
+Không lưu credential thật, JWT, refresh token hoặc dữ liệu bệnh nhân thật trong collection/environment được commit.
 
 ### 7.4. Cấu hình Frontend
 
@@ -898,7 +922,7 @@ QUEUECARE cần kiểm thử ở cả cấp độ chức năng, nghiệp vụ, b
 | Mock Testing        | Mockito                     | Kiểm tra xử lý dependency.       |
 | Integration Testing | Spring Boot Test            | Kiểm tra tích hợp Backend.       |
 | API Testing         | Postman                     | Kiểm tra REST API.               |
-| Database Testing    | PostgreSQL / Testcontainers | Kiểm tra truy vấn và dữ liệu.    |
+| Database Testing    | PostgreSQL / H2             | Kiểm tra persistence; PostgreSQL test cần cấu hình environment riêng như mục 7.3. |
 | Frontend Testing    | Công cụ phù hợp với Next.js | Kiểm tra component và giao diện. |
 | Security Testing    | Postman / Automated Tests   | Kiểm tra xác thực và phân quyền. |
 | Performance Testing | Công cụ phù hợp             | Kiểm tra tải và hiệu năng.       |
@@ -1366,7 +1390,7 @@ Các tài liệu được tổ chức trong thư mục `docs/`.
 | Business Rules                      | `docs/business-rules.md`    | Quy tắc nghiệp vụ.           |
 | Development Conventions             | `docs/conventions.md`       | Quy ước phát triển.          |
 | Architecture Decision Records       | `docs/adr/`                 | Các quyết định kiến trúc.    |
-| Postman Collection                  | `postman/collections/`      | Bộ API kiểm thử.             |
+| Postman Collections                | `postman/*.postman_collection.json` | Các bộ kiểm thử API hiện có; xem mục 7.3. |
 
 ---
 

@@ -42,6 +42,7 @@ public class JwtService {
                 .subject(account.getId().toString())
                 .claim("email", account.getEmail())
                 .claim("roles", account.getRoles().stream().map(Enum::name).toList())
+                .claim("sessionVersion", account.getSessionVersion())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusSeconds(accessTokenMinutes * 60)))
                 .signWith(key);

@@ -88,18 +88,18 @@ public class AuthenticationService {
         String email = normalizeEmail(request.email());
         Account account = accountRepository.findByEmailIgnoreCase(email).orElse(null);
         if (account == null || !passwordEncoder.matches(request.password(), account.getPasswordHash())) {
-            auditService.record(null, "LOGIN", "ACCOUNT", email, "FAILURE", null, null);
+            auditService.recordLoginFailure(null, email, null, null);
             throw new BusinessException("Email hoặc mật khẩu không đúng", HttpStatus.UNAUTHORIZED);
         }
         if (account.getStatus() == AccountStatus.INACTIVE
                 || account.getStatus() == AccountStatus.LOCKED) {
-            auditService.record(account.getId(), "LOGIN", "ACCOUNT", account.getId().toString(),
-                    "FAILURE", account.getOrganizationId(), account.getFacilityId());
+            auditService.recordLoginFailure(account.getId(), account.getId().toString(),
+                    account.getOrganizationId(), account.getFacilityId());
             throw new BusinessException("Tài khoản không thể đăng nhập", HttpStatus.UNAUTHORIZED);
         }
         if (account.getStatus() == AccountStatus.PENDING_VERIFICATION) {
-            auditService.record(account.getId(), "LOGIN", "ACCOUNT", account.getId().toString(),
-                    "FAILURE", account.getOrganizationId(), account.getFacilityId());
+            auditService.recordLoginFailure(account.getId(), account.getId().toString(),
+                    account.getOrganizationId(), account.getFacilityId());
             throw new BusinessException("Tài khoản đang chờ xác minh", HttpStatus.FORBIDDEN);
         }
         auditService.record(account.getId(), "LOGIN", "ACCOUNT", account.getId().toString(),

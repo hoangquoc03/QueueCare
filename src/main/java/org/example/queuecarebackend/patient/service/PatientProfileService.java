@@ -80,6 +80,7 @@ public class PatientProfileService {
         PatientProfile profile = patientProfileRepository.findByIdAndAccount_Id(id, account.getId())
                 .orElseThrow(this::profileNotFound);
         updateProfile(profile, request);
+        patientProfileRepository.flush();
         return toResponse(profile);
     }
 
@@ -118,6 +119,7 @@ public class PatientProfileService {
         authorizationService.requireSystemAdmin();
         PatientProfile profile = patientProfileRepository.findById(id).orElseThrow(this::profileNotFound);
         updateProfile(profile, request);
+        patientProfileRepository.flush();
         return toResponse(profile);
     }
 
@@ -129,6 +131,7 @@ public class PatientProfileService {
         authorizationService.requireSystemAdmin();
         PatientProfile profile = patientProfileRepository.findById(id).orElseThrow(this::profileNotFound);
         profile.changeStatus(request.status());
+        patientProfileRepository.flush();
         return toResponse(profile);
     }
 

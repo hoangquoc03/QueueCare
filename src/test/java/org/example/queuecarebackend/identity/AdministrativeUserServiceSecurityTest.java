@@ -92,7 +92,9 @@ class AdministrativeUserServiceSecurityTest {
         UUID targetId = UUID.randomUUID();
         when(authorizationService.currentAccount()).thenReturn(actor);
         when(accountRepository.findById(targetId)).thenReturn(java.util.Optional.of(target));
-        when(accountRepository.findAll()).thenReturn(List.of(target));
+        when(accountRepository.findActiveSystemAdminsForUpdate(
+                AccountStatus.ACTIVE, AdminScope.SYSTEM, AccountRole.ROLE_ADMIN
+        )).thenReturn(List.of(target));
 
         assertThatThrownBy(() -> service.updateRoles(targetId, new RolesRequest(
                 Set.of(AccountRole.ROLE_USER),
@@ -112,7 +114,9 @@ class AdministrativeUserServiceSecurityTest {
         setId(target, targetId);
         when(authorizationService.currentAccount()).thenReturn(actor);
         when(accountRepository.findById(targetId)).thenReturn(java.util.Optional.of(target));
-        when(accountRepository.findAll()).thenReturn(List.of(target));
+        when(accountRepository.findActiveSystemAdminsForUpdate(
+                AccountStatus.ACTIVE, AdminScope.SYSTEM, AccountRole.ROLE_ADMIN
+        )).thenReturn(List.of(target));
 
         assertThatThrownBy(() -> service.updateStatus(
                 targetId,

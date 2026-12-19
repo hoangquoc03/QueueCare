@@ -45,12 +45,23 @@ public class DetailedApiDocumentation {
         operation.setSummary(doc.summary());
         operation.setDescription(doc.description());
         addPathParameters(operation, handlerMethod);
-        addQueryParameters(operation, doc.queryParameters());
+        replaceQueryParameters(operation, doc.queryParameters());
         describeRequestBody(operation, handlerMethod);
         documentResponses(operation, doc);
         if (handlerMethod.getBeanType() == HealthController.class
                 && "readiness".equals(handlerMethod.getMethod().getName())) {
-            operation.getResponses().get("200").getContent().get(JSON).setSchema(readinessSuccessSchema());
+            io.swagger.v3.oas.models.responses.ApiResponse success = operation.getResponses().get("200");
+            Content content = success.getContent();
+            if (content == null) {
+                content = new Content();
+                success.setContent(content);
+            }
+            MediaType jsonMediaType = content.get(JSON);
+            if (jsonMediaType == null) {
+                jsonMediaType = new MediaType();
+                content.addMediaType(JSON, jsonMediaType);
+            }
+            jsonMediaType.setSchema(readinessSuccessSchema());
         }
         return operation;
     }
@@ -89,7 +100,13 @@ public class DetailedApiDocumentation {
         }
     }
 
-    private void addQueryParameters(Operation operation, List<QueryParameterDoc> queryParameterDocs) {
+    private void replaceQueryParameters(Operation operation, List<QueryParameterDoc> queryParameterDocs) {
+        List<Parameter> parameters = operation.getParameters() == null
+                ? new ArrayList<>()
+                : new ArrayList<>(operation.getParameters());
+        parameters.removeIf(parameter -> "query".equals(parameter.getIn()));
+        operation.setParameters(parameters);
+
         queryParameterDocs.forEach(query -> addOrUpdateParameter(
                 operation,
                 new Parameter()
@@ -295,7 +312,10 @@ public class DetailedApiDocumentation {
                 "SYSTEM ADMIN only. name is required and at most 150 characters; email is optional, valid and at most 254 characters; phone follows the source phone pattern.",
                 "Organization created.", 400, 401, 403, 409, 500);
         add(docs, OrganizationController.class, "findAll", 200, "Discover organizations",
-                "Returns active organizations. Optional keyword is trimmed, case-insensitive, accent-sensitive and limited to 150 characters. Pagination uses page 0, size 20 by default; size is 1–100; sort is name ascending or descending.",
+                "Returns active organizations. Optional keyword is trimmed, case-insensitive, accent-sensitive and "
+                        + "limited to 150 characters; blank values are ignored and repeated scalar values return "
+                        + "HTTP 400. Pagination uses page 0, size 20 by default; size is 1–100; sort is name "
+                        + "ascending or descending. Unknown query parameters are ignored.",
                 "Page of active organizations.", discoveryOrganizationParameters(), 400, 500);
         add(docs, OrganizationController.class, "findById", 200, "Get organization",
                 "Returns an active organization. Inactive and missing organizations are not found.",
@@ -314,13 +334,20 @@ public class DetailedApiDocumentation {
                 "Creates a facility under an existing organization within the administrator's scope. organizationId, name and address are required; optional email and phone follow DTO constraints.",
                 "Facility created.", 400, 401, 403, 404, 409, 500);
         add(docs, FacilityController.class, "findAll", 200, "Discover facilities",
-                "Returns active facilities whose organization is active. Optional keyword and address filters are trimmed, case-insensitive, accent-sensitive; maximum lengths are 150 and 500. Discovery pagination and sorting apply.",
+                "Returns active facilities whose organization is active. Optional keyword and address filters are "
+                        + "trimmed, case-insensitive, accent-sensitive; blank values are ignored and maximum lengths "
+                        + "are 150 and 500. Discovery pagination and sorting apply. Repeated scalar values return "
+                        + "HTTP 400; unknown query parameters are ignored.",
                 "Page of active facilities.", discoveryFacilityParameters(), 400, 500);
         add(docs, FacilityController.class, "findById", 200, "Get facility",
                 "Returns an active facility under an active organization. Missing or inactive hierarchy returns 404.",
                 "Facility response.", 400, 404, 500);
         add(docs, FacilityController.class, "findByOrganization", 200, "List facilities in organization",
-                "Returns matching active facilities for an active organization. Filters and discovery pagination apply; an active parent with no matches returns an empty page.",
+                "Returns matching active facilities for an active organization. Optional keyword and address filters "
+                        + "are trimmed, case-insensitive and limited to 150 and 500 characters; blank values are "
+                        + "ignored. Discovery pagination and sorting apply; repeated scalar values return HTTP 400 "
+                        + "and unknown query parameters are ignored. An active parent with no matches returns an "
+                        + "empty page.",
                 "Page of facilities.", discoveryFacilityParameters(), 400, 404, 500);
         add(docs, FacilityController.class, "update", 200, "Update facility",
                 "Updates facility fields and parent organization. Authorization checks both current and requested organization scope.",
@@ -336,7 +363,10 @@ public class DetailedApiDocumentation {
                 "Creates a department under an existing facility in the administrator's scope. facilityId and name are required; description is optional.",
                 "Department created.", 400, 401, 403, 404, 409, 500);
         add(docs, DepartmentController.class, "findAll", 200, "Discover departments",
-                "Returns active departments whose facility and organization ancestors are active. Optional keyword is trimmed and limited to 150 characters; discovery pagination and sorting apply.",
+                "Returns active departments whose facility and organization ancestors are active. Optional keyword "
+                        + "is trimmed and limited to 150 characters; blank values are ignored. Discovery pagination "
+                        + "and sorting apply. Repeated scalar values return HTTP 400; unknown query parameters are "
+                        + "ignored.",
                 "Page of active departments.", discoveryDepartmentParameters(), 400, 500);
         add(docs, DepartmentController.class, "findById", 200, "Get department",
                 "Returns an active department under an active facility and organization. Missing or inactive hierarchy returns 404.",
@@ -351,15 +381,21 @@ public class DetailedApiDocumentation {
                 "Soft-deactivates the department by setting its status to INACTIVE. No response body is returned.",
                 "Department deactivated.", 401, 403, 404, 500);
         add(docs, FacilityDepartmentController.class, "findByFacility", 200, "List departments in facility",
-                "Returns active departments for an active facility under an active organization. Optional keyword and discovery pagination apply.",
+                "Returns active departments for an active facility under an active organization. Optional keyword "
+                        + "is trimmed and limited to 150 characters; blank values are ignored. Discovery pagination "
+                        + "applies. Repeated scalar values return HTTP 400; unknown query parameters are ignored.",
                 "Page of departments.", discoveryDepartmentParameters(), 400, 404, 500);
 
         add(docs, PatientProfileController.class, "create", 201, "Create own patient profile",
                 "Creates a profile owned by the authenticated account; accountId is derived from the principal. fullName and dateOfBirth are required; dateOfBirth cannot be in the future.",
                 "Patient profile created.", 400, 401, 403, 500);
         add(docs, PatientProfileController.class, "findAll", 200, "List own patient profiles",
-                "Returns only profiles owned by the authenticated account. Spring Pageable defaults to page 0, size 20, and createdAt sort; the repository query orders by createdAt descending. The configured resolver maximum page size is 100.",
-                "Page of owned profiles.", patientPageParameters(), 400, 401, 403, 500);
+                "Returns only profiles owned by the authenticated account. Spring Pageable defaults to page 0, size 20, "
+                        + "and createdAt ascending; negative or malformed page values resolve to 0, invalid/non-positive "
+                        + "sizes resolve to 20, and sizes above 100 are clamped to 100. The repository query applies "
+                        + "createdAt descending as its primary ordering; no application-specific sort allowlist is "
+                        + "declared.",
+                "Page of owned profiles.", patientPageParameters(true), 400, 401, 403, 500);
         add(docs, PatientProfileController.class, "findById", 200, "Get own patient profile",
                 "Returns a profile only when it belongs to the authenticated account.",
                 "Owned patient profile.", 400, 401, 403, 404, 500);
@@ -368,8 +404,10 @@ public class DetailedApiDocumentation {
                 "Owned patient profile updated.", 400, 401, 403, 404, 500);
 
         add(docs, AdminPatientProfileController.class, "findAll", 200, "List patient profiles",
-                "SYSTEM ADMIN only. Uses Spring Pageable with page 0, size 20 and createdAt sort by default; resolver maximum page size is 100.",
-                "Page of patient profiles.", patientPageParameters(), 400, 401, 403, 500);
+                "SYSTEM ADMIN only. Spring Pageable defaults to page 0, size 20, and createdAt ascending; negative or "
+                        + "malformed page values resolve to 0, invalid/non-positive sizes resolve to 20, and sizes "
+                        + "above 100 are clamped to 100. Sort expressions have no application-specific allowlist.",
+                "Page of patient profiles.", patientPageParameters(false), 400, 401, 403, 500);
         add(docs, AdminPatientProfileController.class, "findById", 200, "Get patient profile",
                 "SYSTEM ADMIN only.",
                 "Patient profile.", 400, 401, 403, 404, 500);
@@ -445,7 +483,10 @@ public class DetailedApiDocumentation {
 
     private List<QueryParameterDoc> discoveryOrganizationParameters() {
         return List.of(
-                textQuery("keyword", "Optional trimmed, case-insensitive keyword; maximum 150 characters.", 150),
+                textQuery("keyword",
+                        "Optional trimmed, case-insensitive keyword; blank is ignored, maximum 150 characters, "
+                                + "and repeated values return HTTP 400.",
+                        150),
                 discoveryPage(),
                 discoverySize(),
                 discoverySort()
@@ -454,8 +495,14 @@ public class DetailedApiDocumentation {
 
     private List<QueryParameterDoc> discoveryFacilityParameters() {
         return List.of(
-                textQuery("keyword", "Optional trimmed, case-insensitive keyword; maximum 150 characters.", 150),
-                textQuery("address", "Optional trimmed, case-insensitive address filter; maximum 500 characters.", 500),
+                textQuery("keyword",
+                        "Optional trimmed, case-insensitive keyword; blank is ignored, maximum 150 characters, "
+                                + "and repeated values return HTTP 400.",
+                        150),
+                textQuery("address",
+                        "Optional trimmed, case-insensitive address filter; blank is ignored, maximum 500 characters, "
+                                + "and repeated values return HTTP 400.",
+                        500),
                 discoveryPage(),
                 discoverySize(),
                 discoverySort()
@@ -464,7 +511,10 @@ public class DetailedApiDocumentation {
 
     private List<QueryParameterDoc> discoveryDepartmentParameters() {
         return List.of(
-                textQuery("keyword", "Optional trimmed, case-insensitive keyword; maximum 150 characters.", 150),
+                textQuery("keyword",
+                        "Optional trimmed, case-insensitive keyword; blank is ignored, maximum 150 characters, "
+                                + "and repeated values return HTTP 400.",
+                        150),
                 discoveryPage(),
                 discoverySize(),
                 discoverySort()
@@ -479,45 +529,66 @@ public class DetailedApiDocumentation {
         );
     }
 
-    private List<QueryParameterDoc> patientPageParameters() {
+    private List<QueryParameterDoc> patientPageParameters(boolean ownerList) {
+        Schema<String> sortItemSchema = querySchema("string");
+        Schema<List<String>> sortSchema = querySchema("array").items(sortItemSchema);
+        sortSchema.setDefault(List.of("createdAt,asc"));
         return List.of(
-                integerQuery("page", "Zero-based page index; default 0.", 0, null, null),
-                integerQuery("size", "Page size; default 20. Spring's pageable resolver is configured with maximum size 100.", 20, null, null),
-                repeatedTextQuery("sort", "Spring Pageable sort expression; default property is createdAt. No application-specific sort allowlist is declared.")
+                integerQuery("page",
+                        "Zero-based page index; default 0. Negative or malformed values resolve to 0; repeated "
+                                + "values use the first value.",
+                        0, null, null),
+                integerQuery("size",
+                        "Page size; default 20. Non-positive or malformed values resolve to 20; "
+                                + "values above 100 are clamped to 100; repeated values use the first value.",
+                        20, null, null),
+                new QueryParameterDoc(
+                        "sort",
+                        ownerList
+                                ? "Repeatable Spring Pageable property,direction expressions; default is createdAt,asc. The repository applies createdAt descending as the primary ordering. No application-specific sort allowlist is declared."
+                                : "Repeatable Spring Pageable property,direction expressions; default is createdAt,asc. No application-specific sort allowlist is declared.",
+                        sortSchema,
+                        true
+                )
         );
     }
 
     private QueryParameterDoc discoveryPage() {
-        return integerQuery("page", "Zero-based page index; default 0.", 0, 0, null);
+        return integerQuery("page",
+                "Zero-based page index; default 0; minimum 0. Invalid values and repeated values return HTTP 400.",
+                0, 0, null);
     }
 
     private QueryParameterDoc discoverySize() {
-        return integerQuery("size", "Page size; default 20; accepted range 1–100.", 20, 1, 100);
+        return integerQuery("size",
+                "Page size; default 20; accepted range 1–100. Invalid and repeated values return HTTP 400.",
+                20, 1, 100);
     }
 
     private QueryParameterDoc discoverySort() {
-        Schema<String> schema = new Schema<String>().type("string");
+        Schema<String> schema = querySchema("string");
         schema.setDefault("name,asc");
+        schema.setEnum(List.of("name,asc", "name,desc"));
         return new QueryParameterDoc(
                 "sort",
-                "Single value only: name,asc or name,desc; default name,asc. Duplicate sort parameters are rejected.",
+                "Single value only: name,asc or name,desc; default name,asc. Duplicate sort parameters return HTTP 400.",
                 schema
         );
     }
 
     private QueryParameterDoc textQuery(String name, String description) {
-        return new QueryParameterDoc(name, description, new Schema<>().type("string"));
+        return new QueryParameterDoc(name, description, querySchema("string"));
     }
 
     private QueryParameterDoc textQuery(String name, String description, int maximumLength) {
-        Schema<String> schema = new Schema<String>().type("string");
+        Schema<String> schema = querySchema("string");
         schema.setMaxLength(maximumLength);
         return new QueryParameterDoc(name, description, schema);
     }
 
     private QueryParameterDoc repeatedTextQuery(String name, String description) {
-        Schema<String> items = new Schema<String>().type("string");
-        Schema<List<String>> schema = new Schema<List<String>>().type("array").items(items);
+        Schema<String> items = querySchema("string");
+        Schema<List<String>> schema = querySchema("array").items(items);
         return new QueryParameterDoc(name, description, schema, true);
     }
 
@@ -528,11 +599,17 @@ public class DetailedApiDocumentation {
             Integer minimum,
             Integer maximum
     ) {
-        Schema<Integer> schema = new Schema<Integer>().type("integer").format("int32");
+        Schema<Integer> schema = querySchema("integer").format("int32");
         schema.setDefault(defaultValue);
         if (minimum != null) schema.setMinimum(java.math.BigDecimal.valueOf(minimum));
         if (maximum != null) schema.setMaximum(java.math.BigDecimal.valueOf(maximum));
         return new QueryParameterDoc(name, description, schema);
+    }
+
+    private <T> Schema<T> querySchema(String type) {
+        Schema<T> schema = new Schema<>();
+        schema.addType(type);
+        return schema;
     }
 
     private record OperationDoc(

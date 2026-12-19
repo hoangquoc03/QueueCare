@@ -10,8 +10,7 @@ import org.example.queuecarebackend.identity.dto.ResetPasswordRequest;
 import org.example.queuecarebackend.identity.dto.RolesRequest;
 import org.example.queuecarebackend.identity.dto.StatusRequest;
 import org.example.queuecarebackend.identity.service.AdministrativeUserService;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.web.PageableDefault;
+import org.example.queuecarebackend.identity.query.AdministrativeUserQuerySupport;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,6 +21,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.UUID;
 
@@ -36,9 +36,15 @@ public class AdminUserController {
     }
 
     @GetMapping
-    public ApiResponse<PageResponse<AccountResponse>> findAll(
-            @PageableDefault(size = 20, sort = "createdAt") Pageable pageable) {
-        return ApiResponse.success("Lấy danh sách người dùng thành công", userService.findAll(pageable));
+    public ApiResponse<PageResponse<AccountResponse>> findAll(HttpServletRequest request) {
+        return ApiResponse.success(
+                "Lấy danh sách người dùng thành công",
+                userService.findAll(AdministrativeUserQuerySupport.fromRawParameters(
+                        request.getParameterValues("page"),
+                        request.getParameterValues("size"),
+                        request.getParameterValues("sort")
+                ))
+        );
     }
 
     @GetMapping("/{id}")

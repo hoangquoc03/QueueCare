@@ -11,6 +11,8 @@ import org.example.queuecarebackend.department.entity.Department;
 import org.example.queuecarebackend.department.repository.DepartmentRepository;
 import org.example.queuecarebackend.facility.entity.Facility;
 import org.example.queuecarebackend.facility.repository.FacilityRepository;
+import org.example.queuecarebackend.organization.entity.Organization;
+import org.example.queuecarebackend.organization.repository.OrganizationRepository;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -24,17 +26,20 @@ import java.util.UUID;
 public class DepartmentService {
     private final DepartmentRepository departmentRepository;
     private final FacilityRepository facilityRepository;
+    private final OrganizationRepository organizationRepository;
     private final AuthorizationService authorizationService;
     private final AuditService auditService;
 
     public DepartmentService(
             DepartmentRepository departmentRepository,
             FacilityRepository facilityRepository,
+            OrganizationRepository organizationRepository,
             AuthorizationService authorizationService,
             AuditService auditService
     ) {
         this.departmentRepository = departmentRepository;
         this.facilityRepository = facilityRepository;
+        this.organizationRepository = organizationRepository;
         this.authorizationService = authorizationService;
         this.auditService = auditService;
     }
@@ -56,19 +61,22 @@ public class DepartmentService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<DepartmentResponse> findAll(Pageable pageable) {
+    public PageResponse<DepartmentResponse> findAll(String keyword, Pageable pageable) {
         return PageResponse.from(
-                departmentRepository.findAllByStatus(RecordStatus.ACTIVE, pageable),
+                departmentRepository.findDiscoverable(keyword, pageable),
                 this::toResponse
         );
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<DepartmentResponse> findByFacility(UUID facilityId, Pageable pageable) {
-        getFacility(facilityId);
+    public PageResponse<DepartmentResponse> findByFacility(
+            UUID facilityId,
+            String keyword,
+            Pageable pageable
+    ) {
+        getDiscoverableFacility(facilityId);
         return PageResponse.from(
-                departmentRepository.findAllByFacilityIdAndStatus(
-                        facilityId, RecordStatus.ACTIVE, pageable),
+                departmentRepository.findDiscoverableByFacilityId(facilityId, keyword, pageable),
                 this::toResponse
         );
     }
@@ -79,6 +87,10 @@ public class DepartmentService {
         if (department.getStatus() != RecordStatus.ACTIVE) {
             throw new ResourceNotFoundException("Không tìm thấy khoa/phòng");
         }
+        if (department.getFacility() == null) {
+            throw new ResourceNotFoundException("Không tìm thấy cơ sở y tế");
+        }
+        getDiscoverableFacility(department.getFacility().getId());
         return toResponse(department);
     }
 
@@ -129,6 +141,19 @@ public class DepartmentService {
     private Facility getFacility(UUID id) {
         return facilityRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy cơ sở y tế"));
+    }
+
+    private Facility getDiscoverableFacility(UUID id) {
+        Facility facility = getFacility(id);
+        if (facility.getStatus() != RecordStatus.ACTIVE || facility.getOrganization() == null) {
+            throw new ResourceNotFoundException("Không tìm thấy cơ sở y tế");
+        }
+        Organization organization = organizationRepository.findById(facility.getOrganization().getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tổ chức"));
+        if (organization.getStatus() != RecordStatus.ACTIVE) {
+            throw new ResourceNotFoundException("Không tìm thấy tổ chức");
+        }
+        return facility;
     }
 
     private Department getDepartment(UUID id) {

@@ -58,19 +58,24 @@ public class FacilityService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<FacilityResponse> findAll(Pageable pageable) {
+    public PageResponse<FacilityResponse> findAll(String keyword, String address, Pageable pageable) {
         return PageResponse.from(
-                facilityRepository.findAllByStatus(RecordStatus.ACTIVE, pageable),
+                facilityRepository.findDiscoverable(keyword, address, pageable),
                 this::toResponse
         );
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<FacilityResponse> findByOrganization(UUID organizationId, Pageable pageable) {
-        getOrganization(organizationId);
+    public PageResponse<FacilityResponse> findByOrganization(
+            UUID organizationId,
+            String keyword,
+            String address,
+            Pageable pageable
+    ) {
+        getDiscoverableOrganization(organizationId);
         return PageResponse.from(
-                facilityRepository.findAllByOrganizationIdAndStatus(
-                        organizationId, RecordStatus.ACTIVE, pageable),
+                facilityRepository.findDiscoverableByOrganizationId(
+                        organizationId, keyword, address, pageable),
                 this::toResponse
         );
     }
@@ -81,6 +86,10 @@ public class FacilityService {
         if (facility.getStatus() != RecordStatus.ACTIVE) {
             throw new ResourceNotFoundException("Không tìm thấy cơ sở y tế");
         }
+        if (facility.getOrganization() == null) {
+            throw new ResourceNotFoundException("Không tìm thấy tổ chức");
+        }
+        getDiscoverableOrganization(facility.getOrganization().getId());
         return toResponse(facility);
     }
 
@@ -137,6 +146,14 @@ public class FacilityService {
     private Organization getOrganization(UUID id) {
         return organizationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tổ chức"));
+    }
+
+    private Organization getDiscoverableOrganization(UUID id) {
+        Organization organization = getOrganization(id);
+        if (organization.getStatus() != RecordStatus.ACTIVE) {
+            throw new ResourceNotFoundException("Không tìm thấy tổ chức");
+        }
+        return organization;
     }
 
     private Facility getFacility(UUID id) {

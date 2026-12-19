@@ -18,8 +18,10 @@ import org.example.queuecarebackend.identity.entity.AccountStatus;
 import org.example.queuecarebackend.identity.entity.AdminScope;
 import org.example.queuecarebackend.identity.repository.AccountRepository;
 import org.example.queuecarebackend.identity.repository.RefreshTokenRepository;
+import org.example.queuecarebackend.identity.query.AdministrativeUserQuerySupport;
 import org.example.queuecarebackend.identity.security.SessionRevocationService;
 import org.example.queuecarebackend.organization.repository.OrganizationRepository;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -29,8 +31,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class AdministrativeUserService {
@@ -67,14 +72,46 @@ public class AdministrativeUserService {
     public PageResponse<AccountResponse> findAll(Pageable pageable) {
         Account actor = authorizationService.currentAccount();
         authorizationService.requireAdmin();
-        List<Account> inScope = accountRepository.findAll().stream()
-                .filter(account -> isInScope(actor, account))
+        Pageable validatedPageable = AdministrativeUserQuerySupport.validate(pageable);
+        Page<UUID> accountIds;
+        if (actor.getAdminScope() == AdminScope.SYSTEM) {
+            accountIds = accountRepository.findAccountIds(validatedPageable);
+        } else if (actor.getAdminScope() == AdminScope.ORGANIZATION
+                && actor.getOrganizationId() != null) {
+            accountIds = accountRepository.findAccountIdsByOrganizationScope(
+                    actor.getOrganizationId(), AdminScope.SYSTEM, AccountRole.ROLE_ADMIN, validatedPageable
+            );
+        } else if (actor.getAdminScope() == AdminScope.FACILITY
+                && actor.getFacilityId() != null) {
+            accountIds = accountRepository.findAccountIdsByFacilityScope(
+                    actor.getFacilityId(), AdminScope.SYSTEM, AccountRole.ROLE_ADMIN, validatedPageable
+            );
+        } else {
+            accountIds = Page.empty(validatedPageable);
+        }
+
+        return PageResponse.from(loadAccountsInPageOrder(accountIds), this::toResponse);
+    }
+
+    private Page<Account> loadAccountsInPageOrder(Page<UUID> accountIds) {
+        if (accountIds.isEmpty()) {
+            return new PageImpl<>(List.of(), accountIds.getPageable(), accountIds.getTotalElements());
+        }
+
+        Map<UUID, Account> accountsById = accountRepository
+                .findAllWithRolesByIdIn(accountIds.getContent())
+                .stream()
+                .collect(Collectors.toMap(Account::getId, Function.identity()));
+        List<Account> orderedAccounts = accountIds.getContent().stream()
+                .map(id -> {
+                    Account account = accountsById.get(id);
+                    if (account == null) {
+                        throw new IllegalStateException("Account page changed while it was being loaded");
+                    }
+                    return account;
+                })
                 .toList();
-        int from = (int) pageable.getOffset();
-        int to = Math.min(from + pageable.getPageSize(), inScope.size());
-        if (from >= inScope.size()) to = from;
-        List<Account> page = from >= inScope.size() ? List.of() : inScope.subList(from, to);
-        return PageResponse.from(new PageImpl<>(page, pageable, inScope.size()), this::toResponse);
+        return new PageImpl<>(orderedAccounts, accountIds.getPageable(), accountIds.getTotalElements());
     }
 
     @Transactional(readOnly = true)

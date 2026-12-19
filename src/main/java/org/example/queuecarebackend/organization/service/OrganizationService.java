@@ -45,9 +45,9 @@ public class OrganizationService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<OrganizationResponse> findAll(Pageable pageable) {
+    public PageResponse<OrganizationResponse> findAll(String keyword, Pageable pageable) {
         return PageResponse.from(
-                organizationRepository.findAllByStatus(RecordStatus.ACTIVE, pageable),
+                organizationRepository.findDiscoverable(keyword, pageable),
                 this::toResponse
         );
     }

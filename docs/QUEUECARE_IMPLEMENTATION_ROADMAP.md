@@ -3,6 +3,16 @@
 **Basis:** source audit at `f54feac185037a6a2ee703acb85c71fbf3ef95f9` on 2026-12-17.
 **State:** proposal only. No module implementation is authorized by this roadmap; wait for user review/approval before beginning a module.
 
+## Current status addendum (2026-12-19)
+
+This roadmap remains a historical proposal, not authorization to start the next feature phase. Since its source audit:
+
+- The existing 45 REST operations have been covered by API documentation entries; OpenAPI Info, Bearer JWT security, and operation-level security metadata are configured. Runtime OpenAPI JSON/Swagger UI remain unverified.
+- The eight existing public Discovery GET routes have been implemented with supported query filtering and database-side paging. The original Phase 3A discovery test plan is now a historical plan; H2 HTTP tests cover a subset of its proposed cases.
+- Administrative User listing now uses database-side pagination and caller-derived SYSTEM/ORGANIZATION/FACILITY scope filtering rather than loading and paging the full account list in application memory.
+- The latest full Gradle result is 149 total, 147 passed, 0 failed, 2 skipped; the opt-in PostgreSQL persistence test was skipped. PostgreSQL is not verified.
+- The open decisions listed in the latest project audit remain unresolved. No booking, scheduling, queue, payment, notification, or clinical workflow is claimed as implemented.
+
 ## Guiding constraints
 
 - Keep Java 17, Spring Boot, Gradle, PostgreSQL, Spring Security/JPA, JWT, BCrypt and the modular-monolith package structure.
@@ -55,14 +65,14 @@ Exit gates:
 - API docs reflect actual controller contracts.
 - No known patient ownership or admin-scope bypass remains.
 
-### Phase 2 — Master-data extensions and Hospital Discovery
+### Phase 2 — Master-data extensions and Discovery follow-ups
 
 **Prerequisites:** Phase 1; public-data policy and Facility/Department relationship rules agreed.
 
 Scope:
 
 - Facility working hours, closures/exceptions, and service availability.
-- Discovery read APIs for organizations/facilities/departments with keyword, location, active state, sorting and pagination.
+- Discovery read APIs for organizations/facilities/departments with keyword search, active-state filtering, sorting, and pagination are now present for the existing routes. Additional location-based discovery remains a future scope item.
 - Public responses expose only approved fields; administrative contact data remains private if policy requires.
 
 Design decisions required before implementation:

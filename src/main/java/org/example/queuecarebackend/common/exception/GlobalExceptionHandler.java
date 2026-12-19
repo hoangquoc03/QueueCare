@@ -2,6 +2,7 @@ package org.example.queuecarebackend.common.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
+import org.example.queuecarebackend.common.persistence.InvalidDiscoveryQueryException;
 import org.example.queuecarebackend.common.response.ApiError;
 import org.example.queuecarebackend.common.response.ApiErrorResponse;
 import org.slf4j.Logger;
@@ -55,6 +56,15 @@ public class GlobalExceptionHandler {
             HttpServletRequest request
     ) {
         ApiError error = new ApiError(exception.getName(), "Giá trị không đúng định dạng");
+        return response(HttpStatus.BAD_REQUEST, "Dữ liệu gửi lên không hợp lệ", List.of(error), request);
+    }
+
+    @ExceptionHandler(InvalidDiscoveryQueryException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidDiscoveryQuery(
+            InvalidDiscoveryQueryException exception,
+            HttpServletRequest request
+    ) {
+        ApiError error = new ApiError("query", exception.getMessage());
         return response(HttpStatus.BAD_REQUEST, "Dữ liệu gửi lên không hợp lệ", List.of(error), request);
     }
 

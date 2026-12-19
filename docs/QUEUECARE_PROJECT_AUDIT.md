@@ -4,6 +4,20 @@
 **Repository revision:** `f54feac185037a6a2ee703acb85c71fbf3ef95f9` (`main`)
 **Scope:** source, build/configuration, test sources and existing Gradle test-result XML, Postman request metadata, README, and the latest available read-only database catalog snapshot.
 
+> **Historical snapshot:** Source descriptions, API inventories, test evidence, and findings in sections 2–12 below describe the repository as reviewed on 2026-12-17. They are retained as audit history and are not the current implementation status. The addendum below records the source/test recheck from 2026-12-19.
+
+## Current status addendum (2026-12-19)
+
+- The backend has **45 route mappings across 9 REST controllers**. The eight public Organization, Facility, and Department Discovery GET routes are implemented. Their supported filtering, database-side paging/counting, sort validation, and active-ancestor behavior are described in [the Discovery contract](QUEUECARE_HOSPITAL_DISCOVERY_API_CONTRACT.md); H2-backed HTTP tests exercise the routes and query behavior.
+- Administrative User listing now pages account IDs in the database, applies SYSTEM/ORGANIZATION/FACILITY scope there, and loads roles for the selected page. The earlier in-memory-pagination finding F-06 is resolved by Phase 3B.4.1; see [the Administrative User API contract](QUEUECARE_ADMIN_USER_API_CONTRACT.md).
+- Authentication, administrative-user, Organization/Facility/Department write, patient self-service, and Administrative Patient routes are implemented. HTTP-level tests were added for Discovery, master-data writes, authentication, and Administrative User listing/writes; test coverage is not equivalent to PostgreSQL verification or a live deployment check.
+- Refresh hashes the supplied token, rejects unknown/expired/revoked tokens and inactive accounts, and rotates a usable token. Change-password revokes the account's refresh tokens and access sessions. These are source/test observations, not PostgreSQL or deployment verification.
+- Original findings F-01 through F-04 (failed-login audit rollback, volatile session revocation, concurrent last-admin changes, and stale PATCH timestamps) were addressed in the [Security Hardening report](QUEUECARE_SECURITY_HARDENING.md) and verified with tests using H2. The persisted `session_version` schema and concurrency behavior still require PostgreSQL verification. F-05 (empty error details for unreadable request bodies) and F-07 (Postman environment value safety) are not resolved/verified by that report.
+- `POST /api/v1/auth/logout` currently ignores whether the supplied refresh token hash is found, then revokes all refresh tokens and access sessions for the authenticated account and returns success. The desired contract for an invalid refresh token during logout remains undecided.
+- OpenAPI metadata, Bearer JWT scheme, per-operation public/protected classification, and detailed documentation entries exist for all 45 operations. Static tests verify the operation inventory and documentation configuration. **Generated OpenAPI JSON and Swagger UI have not been verified at runtime.**
+- Latest full Gradle test result available for this audit: **149 total, 147 passed, 0 failed, 2 skipped**. `JwtServiceSecurityTest.applicationContextBindsJwtSecretFromEnvironment()` and `PostgreSqlPersistenceIntegrationTest.persistsOrganizationFacilityAndDepartmentRelations()` were skipped. The PostgreSQL test was not run against PostgreSQL.
+- Decisions or verification still open: whether FACILITY ADMIN should update an in-scope Facility; whether Facility/Department creation under an inactive parent is allowed; expected logout behavior for an invalid refresh token; whether public Discovery should expose email/phone; how Patient `Pageable` sort interacts with repository ordering; PostgreSQL migration/schema strategy instead of `ddl-auto=update`; deployment rate limiting, TLS, and CORS; and the unimplemented booking, scheduling, queue, payment, notification, and clinical workflows.
+
 ## 1. Scope and evidence limits
 
 - Indexed 78 Java production source files; reviewed the 9 REST controllers and their service, repository, DTO, security, persistence, and exception-handling paths.
@@ -26,7 +40,7 @@ The most important source-level follow-ups before expanding business workflows a
 5. Malformed/unreadable request bodies intentionally return an empty `errors` array.
 6. Admin user listing loads all accounts before filtering and paginating in application memory.
 
-These are source findings, not a complete security sign-off. Existing PostgreSQL integration evidence is skipped in the last available test report, and the Postman workflows have not been executed in this audit.
+These are source findings, not a complete security sign-off. At the 2026-12-17 snapshot, PostgreSQL integration evidence was skipped and Postman workflows had not been executed. The current test snapshot and PostgreSQL limitation are recorded in the addendum above.
 
 ## 3. Architecture and technology
 
@@ -65,7 +79,7 @@ These are source findings, not a complete security sign-off. Existing PostgreSQL
 | Package/module | Implemented source | Notes |
 |---|---|---|
 | Common/Foundation | API envelopes, error handling, pagination, status request, audit timestamps, health/readiness | No separate platform-level monitoring or rate-limit implementation found |
-| Identity / RBAC | Register, login, refresh, logout, current account, change password, profile update, admin user management, JWT, refresh tokens, in-process access-session revocation, audit events, bootstrap SYSTEM ADMIN | Roles `ROLE_USER`, `ROLE_ADMIN`; admin scopes SYSTEM/ORGANIZATION/FACILITY |
+| Identity / RBAC | Register, login, refresh, logout, current account, change password, profile update, admin user management, JWT, refresh tokens, persisted per-account access-session revocation, audit events, bootstrap SYSTEM ADMIN | Roles `ROLE_USER`, `ROLE_ADMIN`; admin scopes SYSTEM/ORGANIZATION/FACILITY. Session-version PostgreSQL schema rollout remains unverified. |
 | Organization | Entity, repository, service, request/response DTO, CRUD/status/deactivation | Public active list/detail; writes limited by service scope |
 | Facility | Entity, repository, service, DTO, CRUD/status/deactivation, query by Organization | Public active list/detail and by-organization listing |
 | Department | Entity, repository, service, DTO, CRUD/status/deactivation, query by Facility | Public active list/detail and by-facility listing |
@@ -74,7 +88,9 @@ These are source findings, not a complete security sign-off. Existing PostgreSQL
 
 Source inventory counts: **78 Java production files, 9 REST controllers, 45 endpoint mappings, 8 service classes, 7 repository interfaces, 24 DTO files, 7 JPA entity classes, 6 enum classes, and 17 Java test files.** The 8th table in the earlier database snapshot is the `account_roles` collection table.
 
-## 5. API inventory
+## 5. API inventory — historical snapshot
+
+The endpoint statuses, test-evidence notes, and implementation gaps in this table reflect the 2026-12-17 audit snapshot. They are preserved for traceability; use the current-status addendum above for subsequent implementation changes.
 
 Status meanings follow the task definition:
 
@@ -116,7 +132,7 @@ Shared enforcement evidence: `SecurityConfig.securityFilterChain()` and `Securit
 | Auth `register` | POST `/api/v1/auth/register` | `RegisterRequest` → `AccountResponse` | PARTIALLY_COMPLETED | Public; service creates USER-default account and BCrypt hash | `ProductionJwtProfileIntegrationTest`; security/auth tests |
 | Auth `login` | POST `/api/v1/auth/login` | `LoginRequest` → `TokenResponse` | PARTIALLY_COMPLETED | Public; checks hash and account status | `SecurityExceptionHandlingTest`; production-profile HTTP test |
 | Auth `refresh` | POST `/api/v1/auth/refresh` | `TokenRequest` → `TokenResponse` | PARTIALLY_COMPLETED | Public; hash lookup, expiry/revocation check, token rotation | `RefreshTokenSecurityTest`; Postman replay scenario exists but was not run |
-| Auth `logout` | POST `/api/v1/auth/logout` | `TokenRequest` → `ApiResponse<Void>` | PARTIALLY_COMPLETED | Auth; revokes refresh tokens and in-memory access sessions | Session revocation unit test; Postman logout workflow not run |
+| Auth `logout` | POST `/api/v1/auth/logout` | `TokenRequest` → `ApiResponse<Void>` | PARTIALLY_COMPLETED | Auth; revokes refresh tokens and in-memory access sessions **at the 2026-12-17 snapshot**; later changed to persisted account session-version revocation | Session revocation test evidence is historical here; Postman logout workflow not run |
 | Auth `me` | GET `/api/v1/auth/me` | none → `AccountResponse` | COMPLETED | Auth; `/api/v1/auth/**` requires authentication | Production-profile HTTP test |
 | Auth `changePassword` | PATCH `/api/v1/auth/change-password` | `ChangePasswordRequest` → `AccountResponse` | PARTIALLY_COMPLETED | Auth; validates current hash, encodes new hash, revokes refresh/access sessions | `AuthenticationPasswordPersistenceTest` |
 | Auth `updateProfile` | PATCH `/api/v1/auth/me` | `UpdateProfileRequest` → `AccountResponse` | PARTIALLY_COMPLETED | Auth; uses account ID from principal and reloads managed account | `AuthenticationPasswordPersistenceTest`; Postman scenario exists but was not run |
@@ -190,12 +206,11 @@ Shared enforcement evidence: `SecurityConfig.securityFilterChain()` and `Securit
 
 ### Remaining security limitations
 
-- Access-session revocation state is process-local and volatile; this does not provide durable or multi-instance revocation.
-- Failed-login audit records can roll back with the authentication transaction.
+- Historical findings F-01/F-02 on failed-login audit rollback and volatile access-session revocation were fixed in the Security Hardening phase; see the dated status addendum and linked phase report. PostgreSQL verification remains outstanding.
 - No application-level login throttling/lockout workflow was found in the reviewed source. Whether a reverse proxy or other deployment control supplies throttling is **NOT VERIFIED**.
-- No concurrency guard was found around last active SYSTEM ADMIN checks.
+- Historical finding F-03 on concurrent last-SYSTEM-ADMIN changes was addressed with row locking and an H2 concurrency test; PostgreSQL locking behavior remains unverified.
 - No role beyond `ROLE_USER`/`ROLE_ADMIN` is implemented; doctor/reception/queue/clinical permissions are not present.
-- Admin service list operations currently retrieve full account tables before in-memory scope filtering/pagination.
+- **Historical finding F-06 (2026-12-17):** Admin service listing retrieved full account tables before in-memory scope filtering/pagination. Resolved in Phase 3B.4.1 by database-side scoped ID paging and page-only role loading; see the current-status addendum.
 
 ## 7. Entity and database mapping
 
@@ -224,7 +239,9 @@ The previous read-only catalog snapshot found 8 tables including `account_roles`
 
 ## 8. Test and Postman coverage
 
-### Existing automated tests
+### Existing automated tests at the 2026-12-17 snapshot
+
+The following count and coverage summary is retained as historical audit evidence. The latest full-suite result is in the current-status addendum above.
 
 The last available Gradle XML results were timestamped **2026-12-17 14:57** and report **78 tests, 0 failures, 0 errors, 2 skipped** (76 executed successfully). This audit did not rerun them.
 
@@ -237,7 +254,9 @@ The last available Gradle XML results were timestamped **2026-12-17 14:57** and 
 | PostgreSQL integration | `PostgreSqlPersistenceIntegrationTest` | One relation persistence test, enabled only when `DB_URL` matches PostgreSQL; skipped in the last XML report |
 | Test framework gaps | No `@DataJpaTest`, `@WebMvcTest`, Testcontainers, or PostgreSQL container dependency found | DB-backed tests use H2 except the opt-in PostgreSQL test |
 
-### Coverage by security concern
+### Coverage by security concern at the 2026-12-17 snapshot
+
+The table below is historical. Subsequent security fixes and their H2 evidence are summarized in the current-status addendum and the linked Security Hardening report.
 
 | Concern | Current evidence |
 |---|---|
@@ -268,6 +287,7 @@ The last available Gradle XML results were timestamped **2026-12-17 14:57** and 
 - **Evidence:** `AuthenticationService.login()` is `@Transactional` and records failure before throwing `BusinessException` for invalid credentials or disallowed account state (`src/main/java/org/example/queuecarebackend/identity/service/AuthenticationService.java`, method `login`, lines 86–103). `BusinessException` extends `RuntimeException` (`src/main/java/org/example/queuecarebackend/common/exception/BusinessException.java`, class). `AuditService.record()` is transactional and joins the surrounding transaction (`src/main/java/org/example/queuecarebackend/identity/service/AuditService.java`, method `record`).
 - **Impact:** Spring's default rollback semantics undo the audit insert when login fails, so the apparent failure audit path is not durable.
 - **Recommendation:** Write failed-authentication events in an independent transaction or another reliable audit channel; add a persistence test that verifies an event remains after the authentication response is rejected.
+- **Current status (2026-12-19):** Resolved in the Security Hardening phase using a separate transaction; the regression test passed with H2. PostgreSQL behavior was not verified.
 
 ### F-02 — Access-session revocation is volatile and process-local
 
@@ -275,6 +295,7 @@ The last available Gradle XML results were timestamped **2026-12-17 14:57** and 
 - **Evidence:** `SessionRevocationService.invalidBeforeByAccount` is an in-memory `ConcurrentHashMap`; `revokeAccountSessions()` writes it and `isTokenCurrent()` reads it (`src/main/java/org/example/queuecarebackend/identity/security/SessionRevocationService.java`, lines 12–24). `JwtAuthenticationFilter.doFilterInternal()` relies on this check (`src/main/java/org/example/queuecarebackend/identity/security/JwtAuthenticationFilter.java`, lines 43–48). Refresh-token revocation is separately persisted through `RefreshTokenRepository`.
 - **Impact:** Restarting the process clears access-session revocations; another backend instance would not see them. Previously issued access tokens can become usable again until expiry after a restart or on a different node.
 - **Recommendation:** Persist a per-account session/token version or revocation timestamp in the database, or use another shared durable mechanism; test restart/multi-instance semantics. Do not treat the current unit test as proof of durability.
+- **Current status (2026-12-19):** Resolved in source by persisted `accounts.session_version`; H2 tests cover revocation. PostgreSQL schema deployment/verification is still required, so this is not a PostgreSQL verification claim.
 
 ### F-03 — Last active SYSTEM ADMIN guard is race-prone
 
@@ -282,6 +303,7 @@ The last available Gradle XML results were timestamped **2026-12-17 14:57** and 
 - **Evidence:** `AdministrativeUserService.updateStatus()` checks active SYSTEM ADMIN count before changing status (`src/main/java/org/example/queuecarebackend/identity/service/AdministrativeUserService.java`, method `updateStatus`, lines 132–150). `updateRoles()` performs a similar count then role change (lines 153–177). The count reads all accounts without a lock or atomic database constraint (methods `isLastActiveSystemAdmin` and `isLastActiveSystemAdminAfterRoleChange`, lines 273–299).
 - **Impact:** Concurrent requests can each observe more than one active SYSTEM ADMIN and demote/deactivate separate accounts, potentially leaving no active SYSTEM ADMIN.
 - **Recommendation:** Serialize changes with a database lock/guard row or implement an atomic invariant; add a concurrent integration test.
+- **Current status (2026-12-19):** Source now locks active SYSTEM ADMIN rows for status/role changes; the concurrent integration test uses H2. PostgreSQL locking semantics have not been verified.
 
 ### F-04 — Patient PATCH response can contain the previous `updatedAt`
 
@@ -289,6 +311,7 @@ The last available Gradle XML results were timestamped **2026-12-17 14:57** and 
 - **Evidence:** `PatientProfileService.updateForCurrentUser()`, `updateForSystemAdmin()`, and `changeStatusForSystemAdmin()` map the response before the transaction commits (`src/main/java/org/example/queuecarebackend/patient/service/PatientProfileService.java`, lines 77–84 and 116–132). `AuditableEntity.onUpdate()` changes `updatedAt` during `@PreUpdate` (`src/main/java/org/example/queuecarebackend/common/persistence/AuditableEntity.java`, lines 32–35), normally at flush.
 - **Impact:** A successful PATCH can return the prior timestamp even though the row is updated at commit. Existing tests do not assert this response field.
 - **Recommendation:** Flush/update the timestamp before constructing the response or return a refreshed persisted representation; add tests for both USER and ADMIN PATCH flows.
+- **Current status (2026-12-19):** Resolved by flushing before mapping and normalizing timestamp precision; the HTTP integration test checks the persisted value using H2.
 
 ### F-05 — Malformed/unreadable request errors are returned as an empty list
 
@@ -297,12 +320,13 @@ The last available Gradle XML results were timestamped **2026-12-17 14:57** and 
 - **Impact:** Invalid JSON, incompatible enum/date values, or other unreadable request bodies receive a 400 response with no field-level error detail. This is narrower than Jakarta bean-validation failures, which are mapped from `FieldError`.
 - **Recommendation:** Safely map known JSON parse/type-conversion errors to a generic field/body error without exposing parser internals.
 
-### F-06 — Admin user listing performs unbounded load before paging
+### F-06 — Admin user listing performed unbounded load before paging (historical; resolved)
 
 - **Severity:** LOW (scalability)
 - **Evidence:** `AdministrativeUserService.findAll()` calls `accountRepository.findAll()`, filters in memory, then applies the requested page (`src/main/java/org/example/queuecarebackend/identity/service/AdministrativeUserService.java`, method `findAll`, lines 66–78). Last-admin checks also read all accounts to count matching accounts.
 - **Impact:** Memory, database transfer, and response latency scale with the full account population, not page size; `max-page-size` does not limit rows loaded by `findAll()`.
 - **Recommendation:** Move scope filtering/counting and pagination into repository queries; add query/pagination tests.
+- **Current status (2026-12-19):** Resolved in Phase 3B.4.1. The repository applies scope and pagination to account IDs, uses corresponding scoped count conditions, and loads account roles only for the selected page. The source change and API tests are documented in the current-status addendum.
 
 ### F-07 — Postman environment value safety is not verified
 

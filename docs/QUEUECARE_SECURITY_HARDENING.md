@@ -1,5 +1,7 @@
 # QUEUECARE Security Hardening
 
+> **Historical phase report:** Scope, test counts, and statements such as “No Hospital Discovery or Booking work was started” describe this hardening phase only. Discovery was implemented in later phases. The latest repository status and test result are summarized in [the project audit](QUEUECARE_PROJECT_AUDIT.md). PostgreSQL and runtime Swagger/OpenAPI remain unverified.
+
 ## Scope and safety
 
 This phase addressed the four foundation findings in the project audit and implementation roadmap:

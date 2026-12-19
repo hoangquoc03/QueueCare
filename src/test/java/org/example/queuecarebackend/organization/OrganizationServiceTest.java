@@ -11,12 +11,15 @@ import org.example.queuecarebackend.identity.service.AuditService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.example.queuecarebackend.identity.entity.Account;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class OrganizationServiceTest {
@@ -62,6 +65,20 @@ class OrganizationServiceTest {
         assertThatThrownBy(() -> service.create(new OrganizationRequest("QueueCare", null, null)))
                 .isInstanceOf(DuplicateResourceException.class)
                 .hasMessage("Tên tổ chức đã tồn tại");
+    }
+
+    @Test
+    void findAllUsesDiscoverableQueryWithUnmodifiedFilterAndPageable() {
+        var pageable = PageRequest.of(1, 10);
+        when(repository.findDiscoverable(" NỘI ", pageable))
+                .thenReturn(new PageImpl<>(java.util.List.of(), pageable, 0));
+
+        var result = service.findAll(" NỘI ", pageable);
+
+        assertThat(result.content()).isEmpty();
+        assertThat(result.page()).isEqualTo(1);
+        assertThat(result.size()).isEqualTo(10);
+        verify(repository).findDiscoverable(" NỘI ", pageable);
     }
 
     private void setId(Object entity, UUID id) {

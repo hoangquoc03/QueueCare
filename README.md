@@ -43,6 +43,8 @@
 
 Hệ thống không chỉ tập trung vào việc đặt lịch khám mà còn giải quyết bài toán quản lý và điều phối luồng bệnh nhân tại bệnh viện.
 
+> **Trạng thái Backend (2026-12-19):** README mô tả tầm nhìn sản phẩm; không phải mọi tính năng trong hành trình bên dưới đã được triển khai. Backend hiện có 45 route mappings trong 9 REST controllers, gồm Authentication/RBAC, Organization/Facility/Department CRUD và 8 public Discovery GET routes, patient self-service, Administrative Patients và Administrative Users. Booking, scheduling, queue, payment, notification và clinical workflows chưa được triển khai. Xem các [tài liệu API hiện có](#13-tài-liệu-dự-án) để biết phạm vi và trạng thái xác minh.
+
 Thay vì để tất cả bệnh nhân tập trung tại khu vực tiếp nhận hoặc trước phòng khám, QUEUECARE hỗ trợ phân phối bệnh nhân đến các khu vực chờ phù hợp, quản lý thứ tự phục vụ và thông báo khi bệnh nhân gần đến lượt.
 
 Đặc biệt, hệ thống hỗ trợ cả hai hình thức tiếp nhận:
@@ -766,7 +768,7 @@ http://localhost:3000
 | ----------- | ------------------------------------------------------------------------------------------ |
 | Frontend    | [http://localhost:3000](http://localhost:3000)                                             |
 | Backend API | [http://localhost:8080](http://localhost:8080)                                             |
-| Swagger UI  | [http://localhost:8080/swagger-ui/index.html](http://localhost:8080/swagger-ui/index.html) |
+| Swagger UI  | Đường dẫn entry được cấu hình là `/swagger-ui.html`; trạng thái runtime chưa được xác minh trong lần cập nhật tài liệu này. |
 | PostgreSQL  | localhost:5432                                                                             |
 
 Các URL và cổng trên là cấu hình phát triển đề xuất, cần đối chiếu với cấu hình thực tế của dự án.
@@ -1380,17 +1382,17 @@ QUEUECARE được triển khai theo kế hoạch 12 giai đoạn, tổng cộng
 
 Các tài liệu được tổ chức trong thư mục `docs/`.
 
-| Tài liệu                            | Đường dẫn dự kiến           | Nội dung                     |
-| ----------------------------------- | --------------------------- | ---------------------------- |
-| Software Requirements Specification | `docs/SRS.md`               | Đặc tả yêu cầu phần mềm.     |
-| Entity Relationship Diagram         | `docs/ERD.md`               | Sơ đồ quan hệ cơ sở dữ liệu. |
-| Architecture Document               | `docs/architecture.md`      | Kiến trúc tổng thể.          |
-| Database Design                     | `docs/database-design.md`   | Thiết kế bảng và quan hệ.    |
-| API Documentation                   | `docs/api-documentation.md` | Tài liệu REST API.           |
-| Business Rules                      | `docs/business-rules.md`    | Quy tắc nghiệp vụ.           |
-| Development Conventions             | `docs/conventions.md`       | Quy ước phát triển.          |
-| Architecture Decision Records       | `docs/adr/`                 | Các quyết định kiến trúc.    |
-| Postman Collections                | `postman/*.postman_collection.json` | Các bộ kiểm thử API hiện có; xem mục 7.3. |
+| Tài liệu | Đường dẫn | Nội dung |
+|---|---|---|
+| Project audit | [docs/QUEUECARE_PROJECT_AUDIT.md](docs/QUEUECARE_PROJECT_AUDIT.md) | Snapshot audit lịch sử và trạng thái triển khai mới nhất, gồm giới hạn xác minh. |
+| Hospital Discovery API contract | [docs/QUEUECARE_HOSPITAL_DISCOVERY_API_CONTRACT.md](docs/QUEUECARE_HOSPITAL_DISCOVERY_API_CONTRACT.md) | As-built status, contract history và các quyết định còn mở. |
+| Hospital Discovery test plan | [docs/QUEUECARE_HOSPITAL_DISCOVERY_TEST_PLAN.md](docs/QUEUECARE_HOSPITAL_DISCOVERY_TEST_PLAN.md) | Kế hoạch kiểm thử Phase 3A và coverage đã thực hiện ở các phase sau. |
+| Administrative User API contract | [docs/QUEUECARE_ADMIN_USER_API_CONTRACT.md](docs/QUEUECARE_ADMIN_USER_API_CONTRACT.md) | Pagination, sort và scope hiện tại cho danh sách admin user. |
+| Implementation roadmap | [docs/QUEUECARE_IMPLEMENTATION_ROADMAP.md](docs/QUEUECARE_IMPLEMENTATION_ROADMAP.md) | Roadmap proposal cùng addendum trạng thái hiện tại; không tự cấp quyền bắt đầu phase. |
+| Security hardening report | [docs/QUEUECARE_SECURITY_HARDENING.md](docs/QUEUECARE_SECURITY_HARDENING.md) | Báo cáo lịch sử sửa lỗi và xác minh H2. |
+| API/Postman assets | `postman/*.postman_collection.json` | Collections hiện có; chưa được chạy trong lần cập nhật tài liệu này. |
+
+OpenAPI metadata, security scheme và operation documentation hiện được cấu hình trong source. API docs JSON path `/api-docs` và Swagger UI entry `/swagger-ui.html` là các path cấu hình; **chưa xác minh OpenAPI JSON/UI runtime**. Không có tài liệu API Markdown tổng hợp riêng cho toàn bộ 45 operation.
 
 ---
 

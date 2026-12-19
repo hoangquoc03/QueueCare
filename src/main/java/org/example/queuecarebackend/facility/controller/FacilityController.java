@@ -2,16 +2,16 @@ package org.example.queuecarebackend.facility.controller;
 
 import jakarta.validation.Valid;
 import org.example.queuecarebackend.common.dto.StatusUpdateRequest;
+import org.example.queuecarebackend.common.persistence.DiscoveryQuerySupport;
 import org.example.queuecarebackend.common.response.ApiResponse;
 import org.example.queuecarebackend.common.response.PageResponse;
 import org.example.queuecarebackend.facility.dto.FacilityRequest;
 import org.example.queuecarebackend.facility.dto.FacilityResponse;
 import org.example.queuecarebackend.facility.service.FacilityService;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -43,9 +44,20 @@ public class FacilityController {
 
     @GetMapping("/facilities")
     public ApiResponse<PageResponse<FacilityResponse>> findAll(
-            @PageableDefault(size = 20, sort = "name") Pageable pageable
+            @RequestParam MultiValueMap<String, String> queryParameters
     ) {
-        return ApiResponse.success("Lấy danh sách cơ sở y tế thành công", facilityService.findAll(pageable));
+        return ApiResponse.success(
+                "Lấy danh sách cơ sở y tế thành công",
+                facilityService.findAll(
+                        DiscoveryQuerySupport.singleValue(queryParameters.get("keyword"), "keyword"),
+                        DiscoveryQuerySupport.singleValue(queryParameters.get("address"), "address"),
+                        DiscoveryQuerySupport.fromRawParameters(
+                                queryParameters.get("page"),
+                                queryParameters.get("size"),
+                                queryParameters.get("sort")
+                        )
+                )
+        );
     }
 
     @GetMapping("/facilities/{id}")
@@ -56,11 +68,20 @@ public class FacilityController {
     @GetMapping("/organizations/{organizationId}/facilities")
     public ApiResponse<PageResponse<FacilityResponse>> findByOrganization(
             @PathVariable UUID organizationId,
-            @PageableDefault(size = 20, sort = "name") Pageable pageable
+            @RequestParam MultiValueMap<String, String> queryParameters
     ) {
         return ApiResponse.success(
                 "Lấy danh sách cơ sở thuộc tổ chức thành công",
-                facilityService.findByOrganization(organizationId, pageable)
+                facilityService.findByOrganization(
+                        organizationId,
+                        DiscoveryQuerySupport.singleValue(queryParameters.get("keyword"), "keyword"),
+                        DiscoveryQuerySupport.singleValue(queryParameters.get("address"), "address"),
+                        DiscoveryQuerySupport.fromRawParameters(
+                                queryParameters.get("page"),
+                                queryParameters.get("size"),
+                                queryParameters.get("sort")
+                        )
+                )
         );
     }
 

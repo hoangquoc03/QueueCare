@@ -28,11 +28,13 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@org.springframework.test.context.ContextConfiguration(initializers = org.example.queuecarebackend.testsupport.H2DatasourceIsolationGuard.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties = {
         "spring.datasource.url=jdbc:h2:mem:admin-user-write-api;DB_CLOSE_DELAY=-1",
         "spring.datasource.driver-class-name=org.h2.Driver",
@@ -269,6 +271,20 @@ class AdministrativeUserWriteApiIntegrationTest {
                                 INITIAL_PASSWORD, "Scoped Admin", AccountRole.ROLE_ADMIN,
                                 AdminScope.ORGANIZATION, organizationA.getId(), null)))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(post(ENDPOINT)
+                        .header("Authorization", bearer(facilityAdmin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody("facility-scoped-admin-" + UUID.randomUUID() + "@example.test",
+                                INITIAL_PASSWORD, "Facility Scoped Admin", AccountRole.ROLE_ADMIN,
+                                AdminScope.FACILITY, organizationA.getId(), facilityA.getId())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post(ENDPOINT)
+                        .header("Authorization", bearer(systemAdmin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody("mismatched-scope-" + UUID.randomUUID() + "@example.test",
+                                INITIAL_PASSWORD, "Mismatched Scope", AccountRole.ROLE_ADMIN,
+                                AdminScope.FACILITY, organizationA.getId(), facilityB.getId())))
+                .andExpect(status().isBadRequest());
         entityManager.flush();
         entityManager.clear();
         assertThat(accountRepository.count()).isEqualTo(countBeforeDeniedRequests);
@@ -278,6 +294,10 @@ class AdministrativeUserWriteApiIntegrationTest {
     void scopedAdminsCannotModifyOutOfScopeAccountsOrAssignRoles() throws Exception {
         String originalName = foreignUser.getFullName();
         String originalHash = foreignUser.getPasswordHash();
+        Set<AccountRole> originalUserRoles = Set.copyOf(user.getRoles());
+        AdminScope originalUserScope = user.getAdminScope();
+        UUID originalUserOrganizationId = user.getOrganizationId();
+        UUID originalUserFacilityId = user.getFacilityId();
 
         mockMvc.perform(patch(ENDPOINT + "/" + foreignUser.getId())
                         .header("Authorization", bearer(organizationAdmin))
@@ -297,12 +317,14 @@ class AdministrativeUserWriteApiIntegrationTest {
         mockMvc.perform(patch(ENDPOINT + "/" + user.getId() + "/roles")
                         .header("Authorization", bearer(organizationAdmin))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"roles\":[\"ROLE_USER\"]}"))
+                        .content("{\"roles\":[\"ROLE_ADMIN\"],\"adminScope\":\"SYSTEM\","
+                                + "\"organizationId\":null,\"facilityId\":null}"))
                 .andExpect(status().isForbidden());
         mockMvc.perform(patch(ENDPOINT + "/" + user.getId() + "/roles")
                         .header("Authorization", bearer(facilityAdmin))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"roles\":[\"ROLE_USER\"]}"))
+                        .content("{\"roles\":[\"ROLE_ADMIN\"],\"adminScope\":\"SYSTEM\","
+                                + "\"organizationId\":null,\"facilityId\":null}"))
                 .andExpect(status().isForbidden());
 
         entityManager.clear();
@@ -310,6 +332,66 @@ class AdministrativeUserWriteApiIntegrationTest {
         assertThat(unchanged.getFullName()).isEqualTo(originalName);
         assertThat(unchanged.getStatus()).isEqualTo(AccountStatus.ACTIVE);
         assertThat(unchanged.getPasswordHash()).isEqualTo(originalHash);
+        Account unchangedUser = accountRepository.findById(user.getId()).orElseThrow();
+        assertThat(unchangedUser.getRoles()).isEqualTo(originalUserRoles);
+        assertThat(unchangedUser.getAdminScope()).isEqualTo(originalUserScope);
+        assertThat(unchangedUser.getOrganizationId()).isEqualTo(originalUserOrganizationId);
+        assertThat(unchangedUser.getFacilityId()).isEqualTo(originalUserFacilityId);
+    }
+
+    @Test
+    void profileUpdateCannotChangePersistedRolesOrAdministrativeScope() throws Exception {
+        Set<AccountRole> originalRoles = Set.copyOf(user.getRoles());
+        UUID originalOrganizationId = user.getOrganizationId();
+        UUID originalFacilityId = user.getFacilityId();
+
+        mockMvc.perform(patch(ENDPOINT + "/" + user.getId())
+                        .header("Authorization", bearer(systemAdmin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"Profile Only Update\",\"phone\":\"0900000099\","
+                                + "\"roles\":[\"ROLE_ADMIN\"],\"adminScope\":\"SYSTEM\","
+                                + "\"organizationId\":null,\"facilityId\":null}"))
+                .andExpect(result -> assertThat(result.getResponse().getStatus())
+                        .isIn(200, 400));
+
+        entityManager.flush();
+        entityManager.clear();
+        Account reloaded = accountRepository.findById(user.getId()).orElseThrow();
+        assertThat(reloaded.getRoles()).isEqualTo(originalRoles);
+        assertThat(reloaded.getAdminScope()).isNull();
+        assertThat(reloaded.getOrganizationId()).isEqualTo(originalOrganizationId);
+        assertThat(reloaded.getFacilityId()).isEqualTo(originalFacilityId);
+        if (reloaded.getFullName().equals("Profile Only Update")) {
+            assertThat(reloaded.getRoles()).doesNotContain(AccountRole.ROLE_ADMIN);
+        }
+    }
+
+    @Test
+    void changingRolesAndScopeRevokesExistingAccessToken() throws Exception {
+        long originalSessionVersion = user.getSessionVersion();
+        String oldAccessToken = bearer(user);
+
+        mockMvc.perform(patch(ENDPOINT + "/" + user.getId() + "/roles")
+                        .header("Authorization", bearer(systemAdmin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"ROLE_ADMIN\"],\"adminScope\":\"SYSTEM\","
+                                + "\"organizationId\":null,\"facilityId\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.adminScope").value("SYSTEM"));
+
+        entityManager.flush();
+        entityManager.clear();
+        Account promoted = accountRepository.findById(user.getId()).orElseThrow();
+        assertThat(promoted.getRoles()).contains(AccountRole.ROLE_ADMIN);
+        assertThat(promoted.getAdminScope()).isEqualTo(AdminScope.SYSTEM);
+        assertThat(promoted.getSessionVersion()).isGreaterThan(originalSessionVersion);
+
+        mockMvc.perform(get("/api/v1/admin/users")
+                        .header("Authorization", oldAccessToken))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/admin/users")
+                        .header("Authorization", bearer(promoted)))
+                .andExpect(status().isOk());
     }
 
     @Test

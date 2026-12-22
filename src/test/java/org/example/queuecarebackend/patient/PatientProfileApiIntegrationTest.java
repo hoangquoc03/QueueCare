@@ -42,6 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@org.springframework.test.context.ContextConfiguration(initializers = org.example.queuecarebackend.testsupport.H2DatasourceIsolationGuard.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties = {
         "spring.datasource.url=jdbc:h2:mem:patient-profile;DB_CLOSE_DELAY=-1",
         "spring.datasource.driver-class-name=org.h2.Driver",
@@ -307,15 +308,45 @@ class PatientProfileApiIntegrationTest {
     void organizationAndFacilityAdminsCannotUseSystemAdminApi() throws Exception {
         Account organizationAdmin = createAdmin(AdminScope.ORGANIZATION);
         Account facilityAdmin = createAdmin(AdminScope.FACILITY);
+        Account owner = createUser();
+        PatientProfile existing = saveProfile(owner, "Protected Patient");
+        long originalProfileCount = patientProfileRepository.count();
+        String originalName = existing.getFullName();
+        PatientProfileStatus originalStatus = existing.getStatus();
 
-        mockMvc.perform(get("/api/v1/admin/patients")
-                        .header("Authorization", bearer(organizationAdmin)))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.success").value(false));
-        mockMvc.perform(get("/api/v1/admin/patients")
-                        .header("Authorization", bearer(facilityAdmin)))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.success").value(false));
+        for (Account scopedAdmin : Set.of(organizationAdmin, facilityAdmin)) {
+            String token = bearer(scopedAdmin);
+            mockMvc.perform(get("/api/v1/admin/patients")
+                            .header("Authorization", token))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.success").value(false));
+            mockMvc.perform(get("/api/v1/admin/patients/{id}", existing.getId())
+                            .header("Authorization", token))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(post("/api/v1/admin/patients")
+                            .header("Authorization", token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(adminCreateBody(owner.getId())))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(patch("/api/v1/admin/patients/{id}", existing.getId())
+                            .header("Authorization", token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"fullName\":\"Unauthorized Patient Update\"}"))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(patch("/api/v1/admin/patients/{id}/status", existing.getId())
+                            .header("Authorization", token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"status\":\"INACTIVE\"}"))
+                    .andExpect(status().isForbidden());
+        }
+
+        entityManager.flush();
+        entityManager.clear();
+        PatientProfile unchanged = patientProfileRepository.findById(existing.getId()).orElseThrow();
+        assertThat(patientProfileRepository.count()).isEqualTo(originalProfileCount);
+        assertThat(unchanged.getFullName()).isEqualTo(originalName);
+        assertThat(unchanged.getStatus()).isEqualTo(originalStatus);
+        assertThat(unchanged.getAccountId()).isEqualTo(owner.getId());
     }
 
     @Test

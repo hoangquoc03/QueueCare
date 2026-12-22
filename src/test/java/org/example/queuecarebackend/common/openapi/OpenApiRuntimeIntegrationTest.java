@@ -5,8 +5,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.ApplicationContextInitializer;
-import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.Environment;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
@@ -50,7 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         }
 )
 @ActiveProfiles("openapi-runtime-test")
-@ContextConfiguration(initializers = OpenApiRuntimeIntegrationTest.DatasourceIsolationGuard.class)
+@ContextConfiguration(initializers = org.example.queuecarebackend.testsupport.H2DatasourceIsolationGuard.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class OpenApiRuntimeIntegrationTest {
     private static final String H2_URL = "jdbc:h2:mem:queuecare_openapi_runtime_test";
@@ -670,21 +668,4 @@ class OpenApiRuntimeIntegrationTest {
         return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
-    public static class DatasourceIsolationGuard
-            implements ApplicationContextInitializer<ConfigurableApplicationContext> {
-        @Override
-        public void initialize(ConfigurableApplicationContext context) {
-            Environment environment = context.getEnvironment();
-            String url = environment.getProperty("spring.datasource.url");
-            String driver = environment.getProperty("spring.datasource.driver-class-name");
-            String schemaAction = environment.getProperty("spring.jpa.hibernate.ddl-auto");
-            if (url == null || !url.startsWith("jdbc:h2:mem:")
-                    || !"org.h2.Driver".equals(driver)
-                    || !"create-drop".equals(schemaAction)) {
-                throw new IllegalStateException(
-                        "OpenAPI runtime test aborted: isolated H2 and create-drop settings are required"
-                );
-            }
-        }
-    }
 }

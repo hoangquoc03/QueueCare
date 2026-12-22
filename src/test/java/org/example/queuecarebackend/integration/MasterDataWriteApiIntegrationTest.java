@@ -36,6 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@org.springframework.test.context.ContextConfiguration(initializers = org.example.queuecarebackend.testsupport.H2DatasourceIsolationGuard.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties = {
         "spring.datasource.url=jdbc:h2:mem:master-data-write-api;DB_CLOSE_DELAY=-1",
         "spring.datasource.driver-class-name=org.h2.Driver",
@@ -218,6 +219,24 @@ class MasterDataWriteApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.name").value("Organization A Updated"));
 
+        mockMvc.perform(put("/api/v1/facilities/{id}", facilityA.getId())
+                        .header("Authorization", bearer(organizationAdmin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(facilityBody(organizationA.getId(),
+                                "Facility Updated by Organization Admin", "Organization Admin Address")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.organizationId").value(organizationA.getId().toString()))
+                .andExpect(jsonPath("$.data.name").value("Facility Updated by Organization Admin"));
+
+        mockMvc.perform(put("/api/v1/facilities/{id}", facilityA.getId())
+                        .header("Authorization", bearer(facilityAdmin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(facilityBody(organizationA.getId(),
+                                "Facility Updated by Facility Admin", "Facility Admin Address")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.organizationId").value(organizationA.getId().toString()))
+                .andExpect(jsonPath("$.data.name").value("Facility Updated by Facility Admin"));
+
         String facilityResponse = responseBody(post("/api/v1/facilities")
                 .header("Authorization", bearer(organizationAdmin))
                 .contentType(MediaType.APPLICATION_JSON)
@@ -250,6 +269,12 @@ class MasterDataWriteApiIntegrationTest {
         long facilitiesBeforeDeniedRequests = facilityRepository.count();
         long departmentsBeforeDeniedRequests = departmentRepository.count();
 
+        mockMvc.perform(put("/api/v1/facilities/{id}", orgFacilityId)
+                        .header("Authorization", bearer(facilityAdmin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(facilityBody(organizationA.getId(),
+                                "Facility Admin Other Facility Update", "Rejected Address")))
+                .andExpect(status().isForbidden());
         mockMvc.perform(put("/api/v1/organizations/{id}", organizationB.getId())
                         .header("Authorization", bearer(organizationAdmin))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -260,15 +285,22 @@ class MasterDataWriteApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(organizationBody("Org Admin Cannot Create Org", null, null)))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(put("/api/v1/facilities/{id}", facilityA.getId())
-                        .header("Authorization", bearer(facilityAdmin))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(facilityBody(organizationA.getId(), "Facility Update", "Address")))
-                .andExpect(status().isForbidden());
         mockMvc.perform(put("/api/v1/facilities/{id}", facilityB.getId())
                         .header("Authorization", bearer(organizationAdmin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(facilityBody(organizationB.getId(), "Out Of Scope Facility", "Address")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/v1/facilities/{id}", facilityA.getId())
+                        .header("Authorization", bearer(organizationAdmin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(facilityBody(organizationB.getId(),
+                                "Organization Admin Cross-Org Move", "Rejected Address")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/v1/facilities/{id}", facilityA.getId())
+                        .header("Authorization", bearer(facilityAdmin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(facilityBody(organizationB.getId(),
+                                "Facility Admin Cross-Org Move", "Rejected Address")))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/v1/facilities")
                         .header("Authorization", bearer(facilityAdmin))
@@ -303,6 +335,13 @@ class MasterDataWriteApiIntegrationTest {
         assertThat(departmentRepository.count()).isEqualTo(departmentsBeforeDeniedRequests);
         assertThat(facilityRepository.findById(orgFacilityId)).isPresent();
         assertThat(departmentRepository.findById(facilityDepartmentId)).isPresent();
+        Facility unchangedFacilityA = facilityRepository.findById(facilityA.getId()).orElseThrow();
+        assertThat(unchangedFacilityA.getOrganization().getId()).isEqualTo(organizationA.getId());
+        assertThat(unchangedFacilityA.getName()).isEqualTo("Facility Updated by Facility Admin");
+        assertThat(unchangedFacilityA.getAddress()).isEqualTo("Facility Admin Address");
+        Facility unchangedOtherFacility = facilityRepository.findById(orgFacilityId).orElseThrow();
+        assertThat(unchangedOtherFacility.getOrganization().getId()).isEqualTo(organizationA.getId());
+        assertThat(unchangedOtherFacility.getName()).isEqualTo("Org Created Facility");
         assertThat(organizationRepository.findById(organizationB.getId()).orElseThrow().getName())
                 .isEqualTo("Write Test Organization B");
 

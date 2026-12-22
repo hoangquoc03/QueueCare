@@ -1,6 +1,7 @@
 package org.example.queuecarebackend.identity;
 
 import com.jayway.jsonpath.JsonPath;
+import jakarta.persistence.EntityManager;
 import org.example.queuecarebackend.identity.entity.Account;
 import org.example.queuecarebackend.identity.entity.AccountRole;
 import org.example.queuecarebackend.identity.entity.AccountStatus;
@@ -27,6 +28,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@org.springframework.test.context.ContextConfiguration(initializers = org.example.queuecarebackend.testsupport.H2DatasourceIsolationGuard.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties = {
         "spring.datasource.url=jdbc:h2:mem:admin-user-api;DB_CLOSE_DELAY=-1",
         "spring.datasource.driver-class-name=org.h2.Driver",
@@ -47,6 +49,9 @@ class AdministrativeUserApiIntegrationTest {
 
     @Autowired
     private AccountRepository accountRepository;
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Autowired
     private JwtService jwtService;
@@ -93,6 +98,21 @@ class AdministrativeUserApiIntegrationTest {
                 .andExpect(status().isUnauthorized());
 
         mockMvc.perform(get(ENDPOINT).header("Authorization", bearer(user)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void persistedAccountRolesOverrideRolesClaimedByJwt() throws Exception {
+        user.setRoles(Set.of(AccountRole.ROLE_ADMIN));
+        String tokenWithElevatedClaim = jwtService.generateAccessToken(user);
+        user.setRoles(Set.of(AccountRole.ROLE_USER));
+        accountRepository.saveAndFlush(user);
+        entityManager.clear();
+
+        assertThat(accountRepository.findById(user.getId()).orElseThrow().getRoles())
+                .containsExactly(AccountRole.ROLE_USER);
+        mockMvc.perform(get(ENDPOINT)
+                        .header("Authorization", "Bearer " + tokenWithElevatedClaim))
                 .andExpect(status().isForbidden());
     }
 

@@ -10,6 +10,7 @@ import org.example.queuecarebackend.facility.dto.FacilityRequest;
 import org.example.queuecarebackend.facility.dto.FacilityResponse;
 import org.example.queuecarebackend.facility.entity.Facility;
 import org.example.queuecarebackend.facility.repository.FacilityRepository;
+import org.example.queuecarebackend.identity.entity.AdminScope;
 import org.example.queuecarebackend.organization.entity.Organization;
 import org.example.queuecarebackend.organization.repository.OrganizationRepository;
 import org.springframework.data.domain.Pageable;
@@ -97,8 +98,15 @@ public class FacilityService {
     public FacilityResponse update(UUID id, FacilityRequest request) {
         Facility facility = getFacility(id);
         Organization organization = getOrganization(request.organizationId());
-        ensureScope(facility.getOrganization().getId(), facility.getId());
-        ensureScope(organization.getId(), null);
+        UUID existingOrganizationId = facility.getOrganization().getId();
+        ensureScope(existingOrganizationId, facility.getId());
+        if (authorizationService.currentAccount().getAdminScope() == AdminScope.FACILITY) {
+            if (!existingOrganizationId.equals(organization.getId())) {
+                throw new BusinessException("Cơ sở nằm ngoài phạm vi quản lý", HttpStatus.FORBIDDEN);
+            }
+        } else {
+            ensureScope(organization.getId(), null);
+        }
         String name = request.name().trim();
         ensureUnique(organization.getId(), name, id);
 

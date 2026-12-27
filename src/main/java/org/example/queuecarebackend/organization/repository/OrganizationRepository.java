@@ -1,19 +1,22 @@
-package org.example.queuecarebackend.organization.repository;
 
-import org.example.queuecarebackend.organization.entity.Organization;
-import org.example.queuecarebackend.common.persistence.DiscoveryQuerySupport;
-import org.example.queuecarebackend.common.persistence.RecordStatus;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.domain.Specification;
-import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+package org.example.queuecarebackend.organization.repository;
 
 import java.util.UUID;
 
+import org.example.queuecarebackend.common.persistence.DiscoveryQuerySupport;
+import org.example.queuecarebackend.common.persistence.RecordStatus;
+import org.example.queuecarebackend.organization.entity.Organization;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+
 public interface OrganizationRepository extends JpaRepository<Organization, UUID>,
         JpaSpecificationExecutor<Organization> {
-    Page<Organization> findAllByStatus(org.example.queuecarebackend.common.persistence.RecordStatus status, Pageable pageable);
+
+    Page<Organization> findAllByStatus(RecordStatus status, Pageable pageable);
+
     boolean existsByNameIgnoreCase(String name);
 
     boolean existsByNameIgnoreCaseAndIdNot(String name, UUID id);
@@ -22,22 +25,35 @@ public interface OrganizationRepository extends JpaRepository<Organization, UUID
 
     boolean existsByEmailIgnoreCaseAndIdNot(String email, UUID id);
 
-    default Page<Organization> findDiscoverable(String keyword, Pageable pageable) {
+    default Page<Organization> findDiscoverable(
+            String keyword,
+            RecordStatus status,
+            Pageable pageable) {
         String pattern = DiscoveryQuerySupport.containsPattern(keyword, 150);
+
         Specification<Organization> specification = (root, query, criteriaBuilder) -> {
-            var predicate = criteriaBuilder.equal(root.get("status"), RecordStatus.ACTIVE);
+            var predicate = criteriaBuilder.conjunction();
+
+            if (status != null) {
+                predicate = criteriaBuilder.and(
+                        predicate,
+                        criteriaBuilder.equal(root.get("status"), status));
+            }
+
             if (pattern != null) {
                 predicate = criteriaBuilder.and(
                         predicate,
                         criteriaBuilder.like(
                                 criteriaBuilder.lower(root.<String>get("name")),
                                 criteriaBuilder.lower(criteriaBuilder.literal(pattern)),
-                                '\\'
-                        )
-                );
+                                '\\'));
             }
+
             return predicate;
         };
-        return findAll(specification, DiscoveryQuerySupport.withStableNameSort(pageable));
+
+        return findAll(
+                specification,
+                DiscoveryQuerySupport.withStableNameSort(pageable));
     }
 }

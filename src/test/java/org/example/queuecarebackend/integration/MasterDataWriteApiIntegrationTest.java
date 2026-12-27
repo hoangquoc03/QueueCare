@@ -135,6 +135,12 @@ class MasterDataWriteApiIntegrationTest {
                         .content("{\"status\":\"INACTIVE\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("INACTIVE"));
+        mockMvc.perform(patch("/api/v1/organizations/{id}/status", createdId)
+                        .header("Authorization", bearer(systemAdmin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"ACTIVE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("ACTIVE"));
         mockMvc.perform(delete("/api/v1/organizations/{id}", createdId)
                         .header("Authorization", bearer(systemAdmin)))
                 .andExpect(status().isNoContent());

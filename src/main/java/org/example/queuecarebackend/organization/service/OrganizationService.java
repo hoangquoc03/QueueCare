@@ -1,21 +1,24 @@
 package org.example.queuecarebackend.organization.service;
 
+import java.util.Locale;
+import java.util.UUID;
+
 import org.example.queuecarebackend.common.dto.StatusUpdateRequest;
 import org.example.queuecarebackend.common.exception.DuplicateResourceException;
 import org.example.queuecarebackend.common.exception.ResourceNotFoundException;
 import org.example.queuecarebackend.common.persistence.RecordStatus;
 import org.example.queuecarebackend.common.response.PageResponse;
+import org.example.queuecarebackend.identity.service.AuditService;
+import org.example.queuecarebackend.identity.service.AuthorizationService;
 import org.example.queuecarebackend.organization.dto.OrganizationRequest;
 import org.example.queuecarebackend.organization.dto.OrganizationResponse;
 import org.example.queuecarebackend.organization.entity.Organization;
 import org.example.queuecarebackend.organization.repository.OrganizationRepository;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.example.queuecarebackend.identity.service.AuthorizationService;
-import org.example.queuecarebackend.identity.service.AuditService;
-
-import java.util.UUID;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class OrganizationService {
@@ -24,8 +27,8 @@ public class OrganizationService {
     private final AuditService auditService;
 
     public OrganizationService(OrganizationRepository organizationRepository,
-                               AuthorizationService authorizationService,
-                               AuditService auditService) {
+            AuthorizationService authorizationService,
+            AuditService auditService) {
         this.organizationRepository = organizationRepository;
         this.authorizationService = authorizationService;
         this.auditService = auditService;
@@ -45,11 +48,29 @@ public class OrganizationService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<OrganizationResponse> findAll(String keyword, Pageable pageable) {
+    public PageResponse<OrganizationResponse> findAll(
+            String keyword,
+            String status,
+            Pageable pageable) {
+        RecordStatus recordStatus = null;
+
+        if (status != null && !status.isBlank()) {
+            try {
+                recordStatus = RecordStatus.valueOf(
+                        status.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException exception) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Trạng thái tổ chức không hợp lệ. Chỉ chấp nhận ACTIVE hoặc INACTIVE.");
+            }
+        }
+
         return PageResponse.from(
-                organizationRepository.findDiscoverable(keyword, pageable),
-                this::toResponse
-        );
+                organizationRepository.findDiscoverable(
+                        keyword,
+                        recordStatus,
+                        pageable),
+                this::toResponse);
     }
 
     @Transactional(readOnly = true)
@@ -133,8 +154,7 @@ public class OrganizationService {
                 organization.getPhone(),
                 organization.getStatus(),
                 organization.getCreatedAt(),
-                organization.getUpdatedAt()
-        );
+                organization.getUpdatedAt());
     }
 
     private String normalizeOptional(String value) {

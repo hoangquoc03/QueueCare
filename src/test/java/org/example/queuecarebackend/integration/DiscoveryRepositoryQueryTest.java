@@ -222,6 +222,59 @@ class DiscoveryRepositoryQueryTest {
     }
 
     @Test
+    void administrationFacilityQueryIncludesInactiveRecordsAndInactiveOrganizations() {
+        Page<Facility> allFacilities = facilityRepository.findForAdministration(
+                null, null, null, null, null, PageRequest.of(0, 20)
+        );
+        assertThat(allFacilities.getTotalElements()).isEqualTo(6);
+        assertThat(allFacilities.getContent())
+                .contains(inactiveFacility, facilityUnderInactiveOrganization);
+
+        Page<Facility> activeFacilities = facilityRepository.findForAdministration(
+                null, null, RecordStatus.ACTIVE, null, null, PageRequest.of(0, 20)
+        );
+        assertThat(activeFacilities.getTotalElements()).isEqualTo(5);
+        assertThat(activeFacilities.getContent())
+                .doesNotContain(inactiveFacility)
+                .contains(facilityUnderInactiveOrganization);
+
+        Page<Facility> inactiveFacilities = facilityRepository.findForAdministration(
+                null, null, RecordStatus.INACTIVE, null, null, PageRequest.of(0, 20)
+        );
+        assertThat(inactiveFacilities.getTotalElements()).isEqualTo(1);
+        assertThat(inactiveFacilities.getContent()).containsExactly(inactiveFacility);
+
+        Page<Facility> underInactiveOrganization = facilityRepository.findForAdministration(
+                inactiveOrganization.getId(),
+                null,
+                null,
+                "hidden",
+                "hidden",
+                PageRequest.of(0, 1)
+        );
+        assertThat(underInactiveOrganization.getTotalElements()).isEqualTo(1);
+        assertThat(underInactiveOrganization.getContent())
+                .containsExactly(facilityUnderInactiveOrganization);
+
+        Page<Facility> firstPage = facilityRepository.findForAdministration(
+                null, null, null, null, null, PageRequest.of(0, 2)
+        );
+        Page<Facility> secondPage = facilityRepository.findForAdministration(
+                null, null, null, null, null, PageRequest.of(1, 2)
+        );
+        assertThat(firstPage.getTotalElements()).isEqualTo(6);
+        assertThat(firstPage.getTotalPages()).isEqualTo(3);
+        assertThat(firstPage.getContent()).doesNotContainAnyElementsOf(secondPage.getContent());
+
+        Page<Facility> discoverable = facilityRepository.findDiscoverable(
+                null, null, PageRequest.of(0, 20)
+        );
+        assertThat(discoverable.getTotalElements()).isEqualTo(4);
+        assertThat(discoverable.getContent())
+                .doesNotContain(inactiveFacility, facilityUnderInactiveOrganization);
+    }
+
+    @Test
     void departmentQueriesRequireActiveDepartmentFacilityAndOrganization() {
         Page<Department> allDepartments = departmentRepository.findDiscoverable(null, PageRequest.of(0, 20));
         assertThat(allDepartments.getTotalElements()).isEqualTo(5);
@@ -260,6 +313,85 @@ class DiscoveryRepositoryQueryTest {
         assertThat(keywordCount.getContent()).extracting(Department::getName)
                 .containsExactly("Khoa Nội %_");
         assertThat(keywordCount.getTotalElements()).isEqualTo(1);
+    }
+
+    @Test
+    void departmentAdministrationIncludesAllStatusesAndInactiveAncestors() {
+        Department inactiveDepartment = new Department(
+                activeFacility,
+                "Archived active-parent Department",
+                null
+        );
+        inactiveDepartment.changeStatus(RecordStatus.INACTIVE);
+        inactiveDepartment = departmentRepository.saveAndFlush(inactiveDepartment);
+
+        Facility inactiveParentFacility = new Facility(
+                inactiveOrganization,
+                "Inactive parent facility",
+                "History Road",
+                null,
+                null
+        );
+        inactiveParentFacility.changeStatus(RecordStatus.INACTIVE);
+        inactiveParentFacility = facilityRepository.saveAndFlush(inactiveParentFacility);
+
+        Department archivedDepartment = new Department(
+                inactiveParentFacility,
+                "Archived Ward",
+                null
+        );
+        archivedDepartment.changeStatus(RecordStatus.INACTIVE);
+        archivedDepartment = departmentRepository.saveAndFlush(archivedDepartment);
+
+        Page<Department> allDepartments = departmentRepository.findForAdministration(
+                null,
+                null,
+                null,
+                null,
+                null,
+                PageRequest.of(0, 20)
+        );
+        assertThat(allDepartments.getTotalElements()).isEqualTo(10);
+        assertThat(allDepartments.getContent()).contains(inactiveDepartment, archivedDepartment);
+
+        Page<Department> firstPage = departmentRepository.findForAdministration(
+                null,
+                null,
+                null,
+                null,
+                null,
+                PageRequest.of(0, 4)
+        );
+        assertThat(firstPage.getTotalPages()).isEqualTo(3);
+
+        Page<Department> activeDepartments = departmentRepository.findForAdministration(
+                null,
+                null,
+                null,
+                RecordStatus.ACTIVE,
+                null,
+                PageRequest.of(0, 20)
+        );
+        assertThat(activeDepartments.getTotalElements()).isEqualTo(7);
+        assertThat(activeDepartments.getContent()).doesNotContain(archivedDepartment);
+
+        Page<Department> inactiveDepartments = departmentRepository.findForAdministration(
+                null,
+                null,
+                inactiveParentFacility.getId(),
+                RecordStatus.INACTIVE,
+                "Archived",
+                PageRequest.of(0, 20)
+        );
+        assertThat(inactiveDepartments.getTotalElements()).isEqualTo(1);
+        assertThat(inactiveDepartments.getContent()).containsExactly(archivedDepartment);
+
+        Page<Department> publicDepartments = departmentRepository.findDiscoverable(
+                null,
+                PageRequest.of(0, 20)
+        );
+        assertThat(publicDepartments.getTotalElements()).isEqualTo(5);
+        assertThat(publicDepartments.getContent()).doesNotContain(archivedDepartment);
     }
 
     @Test

@@ -11,6 +11,7 @@ import org.example.queuecarebackend.identity.entity.AccountRole;
 import org.example.queuecarebackend.identity.entity.AccountStatus;
 import org.example.queuecarebackend.identity.entity.AdminScope;
 import org.example.queuecarebackend.identity.repository.AccountRepository;
+import org.example.queuecarebackend.identity.repository.AuditRecordRepository;
 import org.example.queuecarebackend.identity.security.JwtService;
 import org.example.queuecarebackend.organization.entity.Organization;
 import org.example.queuecarebackend.organization.repository.OrganizationRepository;
@@ -30,11 +31,13 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.hamcrest.Matchers.hasItems;
 
 @org.springframework.test.context.ContextConfiguration(initializers = org.example.queuecarebackend.testsupport.H2DatasourceIsolationGuard.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.MOCK, properties = {
@@ -65,6 +68,9 @@ class MasterDataWriteApiIntegrationTest {
 
     @Autowired
     private AccountRepository accountRepository;
+
+    @Autowired
+    private AuditRecordRepository auditRecordRepository;
 
     @Autowired
     private JwtService jwtService;
@@ -182,6 +188,376 @@ class MasterDataWriteApiIntegrationTest {
         Facility persisted = facilityRepository.findById(createdId).orElseThrow();
         assertThat(persisted.getOrganization().getId()).isEqualTo(organizationB.getId());
         assertThat(persisted.getStatus()).isEqualTo(RecordStatus.INACTIVE);
+    }
+
+    @Test
+    void adminFacilityReadsFilterAllStatusesAndIncludeInactiveOrganizations() throws Exception {
+        Organization inactiveOrganization = new Organization(
+                "Inactive History Organization", null, null
+        );
+        inactiveOrganization.changeStatus(RecordStatus.INACTIVE);
+        inactiveOrganization = organizationRepository.saveAndFlush(inactiveOrganization);
+
+        Facility inactiveFacility = new Facility(
+                organizationA, "Historical Inactive Clinic", "Old Road", null, null
+        );
+        inactiveFacility.changeStatus(RecordStatus.INACTIVE);
+        inactiveFacility = facilityRepository.saveAndFlush(inactiveFacility);
+        Facility facilityUnderInactiveOrganization = facilityRepository.saveAndFlush(
+                new Facility(inactiveOrganization, "Historical Active Clinic", "History Road", null, null)
+        );
+
+        mockMvc.perform(get("/api/v1/admin/facilities")
+                        .header("Authorization", bearer(systemAdmin))
+                        .param("status", "ALL")
+                        .param("page", "0")
+                        .param("size", "2")
+                        .param("sort", "name,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(4))
+                .andExpect(jsonPath("$.data.totalPages").value(2))
+                .andExpect(jsonPath("$.data.content.length()").value(2));
+
+        mockMvc.perform(get("/api/v1/admin/facilities")
+                        .header("Authorization", bearer(systemAdmin))
+                        .param("status", "ACTIVE")
+                        .param("page", "0")
+                        .param("size", "10")
+                        .param("sort", "name,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(3))
+                .andExpect(jsonPath("$.data.content[*].status").value(
+                        org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is("ACTIVE"))
+                ));
+
+        mockMvc.perform(get("/api/v1/admin/facilities")
+                        .header("Authorization", bearer(systemAdmin))
+                        .param("status", "INACTIVE")
+                        .param("keyword", "Historical Inactive")
+                        .param("address", "Old Road")
+                        .param("organizationId", organizationA.getId().toString())
+                        .param("page", "0")
+                        .param("size", "10")
+                        .param("sort", "name,desc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id").value(inactiveFacility.getId().toString()))
+                .andExpect(jsonPath("$.data.content[0].status").value("INACTIVE"));
+
+        mockMvc.perform(get("/api/v1/admin/organizations/{organizationId}/facilities",
+                        inactiveOrganization.getId())
+                        .header("Authorization", bearer(systemAdmin))
+                        .param("status", "ALL")
+                        .param("keyword", "Historical Active")
+                        .param("address", "History Road")
+                        .param("page", "0")
+                        .param("size", "10")
+                        .param("sort", "name,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id")
+                        .value(facilityUnderInactiveOrganization.getId().toString()));
+
+        mockMvc.perform(get("/api/v1/admin/facilities/{id}", inactiveFacility.getId())
+                        .header("Authorization", bearer(systemAdmin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("INACTIVE"));
+
+        mockMvc.perform(get("/api/v1/facilities")
+                        .param("page", "0")
+                        .param("size", "20")
+                        .param("sort", "name,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2))
+                .andExpect(jsonPath("$.data.content[*].id")
+                        .value(org.hamcrest.Matchers.not(hasItems(
+                                inactiveFacility.getId().toString(),
+                                facilityUnderInactiveOrganization.getId().toString()
+                        ))));
+    }
+
+    @Test
+    void adminFacilityReadEndpointsEnforceRoleAndAdminScope() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/facilities")
+                        .header("Authorization", bearer(user))
+                        .param("status", "ALL"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/admin/facilities")
+                        .header("Authorization", bearer(organizationAdmin))
+                        .param("status", "ALL")
+                        .param("page", "0")
+                        .param("size", "10")
+                        .param("sort", "name,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id").value(facilityA.getId().toString()));
+
+        mockMvc.perform(get("/api/v1/admin/facilities")
+                        .header("Authorization", bearer(organizationAdmin))
+                        .param("organizationId", organizationB.getId().toString())
+                        .param("status", "ALL"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/admin/facilities")
+                        .header("Authorization", bearer(facilityAdmin))
+                        .param("status", "ALL")
+                        .param("page", "0")
+                        .param("size", "10")
+                        .param("sort", "name,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id").value(facilityA.getId().toString()));
+
+        mockMvc.perform(get("/api/v1/admin/facilities/{id}", facilityB.getId())
+                        .header("Authorization", bearer(organizationAdmin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/admin/facilities/{id}", facilityA.getId())
+                        .header("Authorization", bearer(facilityAdmin)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/admin/facilities/{id}", facilityB.getId())
+                        .header("Authorization", bearer(facilityAdmin)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void facilityReactivationAndDeactivationKeepInactiveOrganizationUnchangedAndAreAudited()
+            throws Exception {
+        organizationA.changeStatus(RecordStatus.INACTIVE);
+        Facility facility = new Facility(
+                organizationA, "Status Transition Clinic", "Status Road", null, null
+        );
+        facility.changeStatus(RecordStatus.INACTIVE);
+        facility = facilityRepository.saveAndFlush(facility);
+        UUID facilityId = facility.getId();
+
+        mockMvc.perform(patch("/api/v1/facilities/{id}/status", facilityId)
+                        .header("Authorization", bearer(systemAdmin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"ACTIVE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("ACTIVE"));
+
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(organizationRepository.findById(organizationA.getId()).orElseThrow().getStatus())
+                .isEqualTo(RecordStatus.INACTIVE);
+        assertThat(auditRecordRepository.countByActionAndResultAndResourceId(
+                "FACILITY_STATUS_CHANGE", "SUCCESS", facilityId.toString()
+        )).isEqualTo(1);
+
+        mockMvc.perform(patch("/api/v1/facilities/{id}/status", facilityId)
+                        .header("Authorization", bearer(systemAdmin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"INACTIVE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("INACTIVE"));
+        assertThat(auditRecordRepository.countByActionAndResultAndResourceId(
+                "FACILITY_STATUS_CHANGE", "SUCCESS", facilityId.toString()
+        )).isEqualTo(2);
+    }
+
+    @Test
+    void adminDepartmentReadsIncludeInactiveStatusesAndInactiveAncestors() throws Exception {
+        organizationB.changeStatus(RecordStatus.INACTIVE);
+        organizationRepository.saveAndFlush(organizationB);
+        facilityB.changeStatus(RecordStatus.INACTIVE);
+        facilityRepository.saveAndFlush(facilityB);
+
+        Department inactiveDepartment = new Department(
+                facilityA,
+                "History Department",
+                "Archived"
+        );
+        inactiveDepartment.changeStatus(RecordStatus.INACTIVE);
+        inactiveDepartment = departmentRepository.saveAndFlush(inactiveDepartment);
+        Department inactiveParentDepartment = new Department(
+                facilityB,
+                "Archived Parent Department",
+                null
+        );
+        inactiveParentDepartment.changeStatus(RecordStatus.INACTIVE);
+        inactiveParentDepartment = departmentRepository.saveAndFlush(inactiveParentDepartment);
+
+        mockMvc.perform(get("/api/v1/admin/departments")
+                        .header("Authorization", bearer(systemAdmin))
+                        .param("status", "ALL")
+                        .param("page", "0")
+                        .param("size", "1")
+                        .param("sort", "name,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(4))
+                .andExpect(jsonPath("$.data.totalPages").value(4))
+                .andExpect(jsonPath("$.data.content.length()").value(1));
+
+        mockMvc.perform(get("/api/v1/admin/departments")
+                        .header("Authorization", bearer(systemAdmin))
+                        .param("status", "ACTIVE")
+                        .param("keyword", "Write Test Department")
+                        .param("page", "0")
+                        .param("size", "10")
+                        .param("sort", "name,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2))
+                .andExpect(jsonPath("$.data.content[*].status").value(
+                        org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.is("ACTIVE"))
+                ));
+
+        mockMvc.perform(get("/api/v1/admin/departments")
+                        .header("Authorization", bearer(systemAdmin))
+                        .param("status", "INACTIVE")
+                        .param("keyword", "History")
+                        .param("facilityId", facilityA.getId().toString())
+                        .param("page", "0")
+                        .param("size", "10")
+                        .param("sort", "name,desc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id")
+                        .value(inactiveDepartment.getId().toString()))
+                .andExpect(jsonPath("$.data.content[0].status").value("INACTIVE"));
+
+        mockMvc.perform(get("/api/v1/admin/departments/{id}", inactiveDepartment.getId())
+                        .header("Authorization", bearer(systemAdmin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("INACTIVE"));
+
+        mockMvc.perform(get(
+                        "/api/v1/admin/departments/{id}",
+                        inactiveParentDepartment.getId()
+                ).header("Authorization", bearer(systemAdmin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("INACTIVE"));
+
+        mockMvc.perform(get("/api/v1/admin/facilities/{facilityId}/departments", facilityB.getId())
+                        .header("Authorization", bearer(systemAdmin))
+                        .param("status", "ALL"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2))
+                .andExpect(jsonPath("$.data.content[*].id").value(org.hamcrest.Matchers.hasItems(
+                        departmentB.getId().toString(),
+                        inactiveParentDepartment.getId().toString()
+                )));
+        mockMvc.perform(get("/api/v1/admin/facilities/{facilityId}/departments", facilityB.getId())
+                        .header("Authorization", bearer(systemAdmin))
+                        .param("status", "INACTIVE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id")
+                        .value(inactiveParentDepartment.getId().toString()));
+
+        mockMvc.perform(get("/api/v1/departments")
+                        .param("page", "0")
+                        .param("size", "20")
+                        .param("sort", "name,asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id").value(departmentA.getId().toString()));
+
+        mockMvc.perform(get("/api/v1/admin/departments")
+                        .header("Authorization", bearer(systemAdmin))
+                        .param("status", "UNKNOWN"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/admin/departments")
+                        .header("Authorization", bearer(systemAdmin))
+                        .param("facilityId", "not-a-uuid"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/admin/departments/{id}", UUID.randomUUID())
+                        .header("Authorization", bearer(systemAdmin)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get(
+                        "/api/v1/admin/facilities/{facilityId}/departments",
+                        UUID.randomUUID()
+                ).header("Authorization", bearer(systemAdmin)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void adminDepartmentReadsEnforceRoleAndAdminScope() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/departments")
+                        .header("Authorization", bearer(user))
+                        .param("status", "ALL"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/admin/departments")
+                        .header("Authorization", bearer(organizationAdmin))
+                        .param("status", "ALL"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id").value(departmentA.getId().toString()));
+
+        mockMvc.perform(get("/api/v1/admin/departments")
+                        .header("Authorization", bearer(facilityAdmin))
+                        .param("status", "ALL"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id").value(departmentA.getId().toString()));
+
+        mockMvc.perform(get("/api/v1/admin/departments")
+                        .header("Authorization", bearer(organizationAdmin))
+                        .param("facilityId", facilityA.getId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id").value(departmentA.getId().toString()));
+
+        mockMvc.perform(get("/api/v1/admin/departments")
+                        .header("Authorization", bearer(facilityAdmin))
+                        .param("facilityId", facilityA.getId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.content[0].id").value(departmentA.getId().toString()));
+
+        mockMvc.perform(get("/api/v1/admin/departments")
+                        .header("Authorization", bearer(organizationAdmin))
+                        .param("facilityId", facilityB.getId().toString()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/admin/departments")
+                        .header("Authorization", bearer(facilityAdmin))
+                        .param("facilityId", facilityB.getId().toString()))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/admin/departments/{id}", departmentB.getId())
+                        .header("Authorization", bearer(organizationAdmin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/admin/departments/{id}", departmentB.getId())
+                        .header("Authorization", bearer(facilityAdmin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get(
+                        "/api/v1/admin/facilities/{facilityId}/departments",
+                        facilityB.getId()
+                ).header("Authorization", bearer(organizationAdmin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get(
+                        "/api/v1/admin/facilities/{facilityId}/departments",
+                        facilityB.getId()
+                ).header("Authorization", bearer(facilityAdmin)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void departmentStatusEndpointReactivatesAndAuditsInactiveDepartment() throws Exception {
+        Department inactiveDepartment = new Department(
+                facilityA,
+                "Reactivation Department",
+                null
+        );
+        inactiveDepartment.changeStatus(RecordStatus.INACTIVE);
+        inactiveDepartment = departmentRepository.saveAndFlush(inactiveDepartment);
+        UUID departmentId = inactiveDepartment.getId();
+
+        mockMvc.perform(patch("/api/v1/departments/{id}/status", departmentId)
+                        .header("Authorization", bearer(systemAdmin))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"ACTIVE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(departmentId.toString()))
+                .andExpect(jsonPath("$.data.status").value("ACTIVE"));
+
+        assertThat(auditRecordRepository.countByActionAndResultAndResourceId(
+                "DEPARTMENT_STATUS_CHANGE",
+                "SUCCESS",
+                departmentId.toString()
+        )).isEqualTo(1);
     }
 
     @Test

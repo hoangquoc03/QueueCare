@@ -28,6 +28,63 @@ public interface DepartmentRepository extends JpaRepository<Department, UUID>,
                                                    org.example.queuecarebackend.common.persistence.RecordStatus status,
                                                    Pageable pageable);
 
+    default Page<Department> findForAdministration(
+            UUID organizationScopeId,
+            UUID facilityScopeId,
+            UUID facilityFilterId,
+            RecordStatus status,
+            String keyword,
+            Pageable pageable
+    ) {
+        String namePattern = DiscoveryQuerySupport.containsPattern(keyword, 150);
+        Specification<Department> specification = (root, query, criteriaBuilder) -> {
+            Join<Department, Facility> facility = root.join("facility", JoinType.INNER);
+            Join<Facility, Organization> organization = facility.join(
+                    "organization",
+                    JoinType.INNER
+            );
+            var predicate = criteriaBuilder.conjunction();
+
+            if (organizationScopeId != null) {
+                predicate = criteriaBuilder.and(
+                        predicate,
+                        criteriaBuilder.equal(organization.get("id"), organizationScopeId)
+                );
+            }
+            if (facilityScopeId != null) {
+                predicate = criteriaBuilder.and(
+                        predicate,
+                        criteriaBuilder.equal(facility.get("id"), facilityScopeId)
+                );
+            }
+            if (facilityFilterId != null) {
+                predicate = criteriaBuilder.and(
+                        predicate,
+                        criteriaBuilder.equal(facility.get("id"), facilityFilterId)
+                );
+            }
+            if (status != null) {
+                predicate = criteriaBuilder.and(
+                        predicate,
+                        criteriaBuilder.equal(root.get("status"), status)
+                );
+            }
+            if (namePattern != null) {
+                predicate = criteriaBuilder.and(
+                        predicate,
+                        criteriaBuilder.like(
+                                criteriaBuilder.lower(root.<String>get("name")),
+                                criteriaBuilder.lower(criteriaBuilder.literal(namePattern)),
+                                '\\'
+                        )
+                );
+            }
+            return predicate;
+        };
+
+        return findAll(specification, DiscoveryQuerySupport.withStableNameSort(pageable));
+    }
+
     default Page<Department> findDiscoverable(String keyword, Pageable pageable) {
         return findDiscoverable(null, keyword, pageable);
     }

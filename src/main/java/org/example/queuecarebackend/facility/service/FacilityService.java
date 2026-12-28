@@ -8,8 +8,10 @@ import org.example.queuecarebackend.common.persistence.RecordStatus;
 import org.example.queuecarebackend.common.response.PageResponse;
 import org.example.queuecarebackend.facility.dto.FacilityRequest;
 import org.example.queuecarebackend.facility.dto.FacilityResponse;
+import org.example.queuecarebackend.facility.dto.FacilityStatusFilter;
 import org.example.queuecarebackend.facility.entity.Facility;
 import org.example.queuecarebackend.facility.repository.FacilityRepository;
+import org.example.queuecarebackend.identity.entity.Account;
 import org.example.queuecarebackend.identity.entity.AdminScope;
 import org.example.queuecarebackend.organization.entity.Organization;
 import org.example.queuecarebackend.organization.repository.OrganizationRepository;
@@ -79,6 +81,61 @@ public class FacilityService {
                         organizationId, keyword, address, pageable),
                 this::toResponse
         );
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<FacilityResponse> findForAdministration(
+            String keyword,
+            String address,
+            UUID organizationId,
+            FacilityStatusFilter status,
+            Pageable pageable
+    ) {
+        Account account = authorizationService.currentAccount();
+        UUID scopedOrganizationId = organizationId;
+        UUID scopedFacilityId = null;
+
+        if (account.getAdminScope() == AdminScope.SYSTEM) {
+            authorizationService.ensureFacilityScope(organizationId, null);
+        } else if (account.getAdminScope() == AdminScope.ORGANIZATION) {
+            scopedOrganizationId = organizationId == null
+                    ? account.getOrganizationId()
+                    : organizationId;
+            authorizationService.ensureFacilityScope(scopedOrganizationId, null);
+        } else if (account.getAdminScope() == AdminScope.FACILITY) {
+            scopedFacilityId = account.getFacilityId();
+            authorizationService.ensureFacilityScope(
+                    account.getOrganizationId(),
+                    scopedFacilityId
+            );
+        } else {
+            authorizationService.ensureFacilityScope(organizationId, null);
+        }
+
+        RecordStatus recordStatus = switch (status) {
+            case ALL -> null;
+            case ACTIVE -> RecordStatus.ACTIVE;
+            case INACTIVE -> RecordStatus.INACTIVE;
+        };
+
+        return PageResponse.from(
+                facilityRepository.findForAdministration(
+                        scopedOrganizationId,
+                        scopedFacilityId,
+                        recordStatus,
+                        keyword,
+                        address,
+                        pageable
+                ),
+                this::toResponse
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public FacilityResponse findForAdministration(UUID id) {
+        Facility facility = getFacility(id);
+        ensureScope(facility.getOrganization().getId(), facility.getId());
+        return toResponse(facility);
     }
 
     @Transactional(readOnly = true)

@@ -31,6 +31,64 @@ public interface FacilityRepository extends JpaRepository<Facility, UUID>,
                                                       org.example.queuecarebackend.common.persistence.RecordStatus status,
                                                       Pageable pageable);
 
+    default Page<Facility> findForAdministration(
+            UUID organizationId,
+            UUID facilityId,
+            RecordStatus status,
+            String keyword,
+            String address,
+            Pageable pageable
+    ) {
+        String namePattern = DiscoveryQuerySupport.containsPattern(keyword, 150);
+        String addressPattern = DiscoveryQuerySupport.containsPattern(address, 500);
+        Specification<Facility> specification = (root, query, criteriaBuilder) -> {
+            Join<Facility, Organization> organization = root.join("organization", JoinType.INNER);
+            var predicate = criteriaBuilder.conjunction();
+
+            if (organizationId != null) {
+                predicate = criteriaBuilder.and(
+                        predicate,
+                        criteriaBuilder.equal(organization.get("id"), organizationId)
+                );
+            }
+            if (facilityId != null) {
+                predicate = criteriaBuilder.and(
+                        predicate,
+                        criteriaBuilder.equal(root.get("id"), facilityId)
+                );
+            }
+            if (status != null) {
+                predicate = criteriaBuilder.and(
+                        predicate,
+                        criteriaBuilder.equal(root.get("status"), status)
+                );
+            }
+            if (namePattern != null) {
+                predicate = criteriaBuilder.and(
+                        predicate,
+                        criteriaBuilder.like(
+                                criteriaBuilder.lower(root.<String>get("name")),
+                                criteriaBuilder.lower(criteriaBuilder.literal(namePattern)),
+                                '\\'
+                        )
+                );
+            }
+            if (addressPattern != null) {
+                predicate = criteriaBuilder.and(
+                        predicate,
+                        criteriaBuilder.like(
+                                criteriaBuilder.lower(root.<String>get("address")),
+                                criteriaBuilder.lower(criteriaBuilder.literal(addressPattern)),
+                                '\\'
+                        )
+                );
+            }
+            return predicate;
+        };
+
+        return findAll(specification, DiscoveryQuerySupport.withStableNameSort(pageable));
+    }
+
     default Page<Facility> findDiscoverable(String keyword, String address, Pageable pageable) {
         return findDiscoverable(null, keyword, address, pageable);
     }

@@ -7,10 +7,13 @@ import org.example.queuecarebackend.common.persistence.RecordStatus;
 import org.example.queuecarebackend.common.response.PageResponse;
 import org.example.queuecarebackend.department.dto.DepartmentRequest;
 import org.example.queuecarebackend.department.dto.DepartmentResponse;
+import org.example.queuecarebackend.department.dto.DepartmentStatusFilter;
 import org.example.queuecarebackend.department.entity.Department;
 import org.example.queuecarebackend.department.repository.DepartmentRepository;
 import org.example.queuecarebackend.facility.entity.Facility;
 import org.example.queuecarebackend.facility.repository.FacilityRepository;
+import org.example.queuecarebackend.identity.entity.Account;
+import org.example.queuecarebackend.identity.entity.AdminScope;
 import org.example.queuecarebackend.organization.entity.Organization;
 import org.example.queuecarebackend.organization.repository.OrganizationRepository;
 import org.springframework.data.domain.Pageable;
@@ -82,6 +85,68 @@ public class DepartmentService {
     }
 
     @Transactional(readOnly = true)
+    public PageResponse<DepartmentResponse> findForAdministration(
+            String keyword,
+            UUID facilityId,
+            DepartmentStatusFilter status,
+            Pageable pageable
+    ) {
+        Account account = authorizationService.currentAccount();
+        UUID organizationScopeId = null;
+        UUID facilityScopeId = null;
+
+        if (account.getAdminScope() == AdminScope.SYSTEM) {
+            authorizationService.ensureFacilityScope(null, null);
+        } else if (account.getAdminScope() == AdminScope.ORGANIZATION) {
+            organizationScopeId = account.getOrganizationId();
+            authorizationService.ensureFacilityScope(organizationScopeId, null);
+        } else if (account.getAdminScope() == AdminScope.FACILITY) {
+            facilityScopeId = account.getFacilityId();
+            authorizationService.ensureFacilityScope(
+                    account.getOrganizationId(),
+                    facilityScopeId
+            );
+        } else {
+            authorizationService.ensureFacilityScope(null, null);
+        }
+
+        if (facilityId != null) {
+            getFacilityForAdministration(facilityId);
+        }
+
+        DepartmentStatusFilter statusFilter =
+                status == null ? DepartmentStatusFilter.ALL : status;
+        RecordStatus recordStatus = switch (statusFilter) {
+            case ALL -> null;
+            case ACTIVE -> RecordStatus.ACTIVE;
+            case INACTIVE -> RecordStatus.INACTIVE;
+        };
+
+        return PageResponse.from(
+                departmentRepository.findForAdministration(
+                        organizationScopeId,
+                        facilityScopeId,
+                        facilityId,
+                        recordStatus,
+                        keyword,
+                        pageable
+                ),
+                this::toResponse
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public DepartmentResponse findForAdministration(UUID id) {
+        Department department = getDepartment(id);
+        if (department.getFacility() == null) {
+            throw new ResourceNotFoundException("Không tìm thấy cơ sở y tế");
+        }
+
+        getFacilityForAdministration(department.getFacility().getId());
+        return toResponse(department);
+    }
+
+    @Transactional(readOnly = true)
     public DepartmentResponse findById(UUID id) {
         Department department = getDepartment(id);
         if (department.getStatus() != RecordStatus.ACTIVE) {
@@ -141,6 +206,18 @@ public class DepartmentService {
     private Facility getFacility(UUID id) {
         return facilityRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy cơ sở y tế"));
+    }
+
+    private Facility getFacilityForAdministration(UUID id) {
+        Facility facility = getFacility(id);
+        if (facility.getOrganization() == null) {
+            throw new ResourceNotFoundException("Không tìm thấy tổ chức");
+        }
+
+        ensureScope(facility);
+        organizationRepository.findById(facility.getOrganization().getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tổ chức"));
+        return facility;
     }
 
     private Facility getDiscoverableFacility(UUID id) {

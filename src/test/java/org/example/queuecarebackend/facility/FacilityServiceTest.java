@@ -4,6 +4,7 @@ import org.example.queuecarebackend.common.exception.ResourceNotFoundException;
 import org.example.queuecarebackend.common.exception.BusinessException;
 import org.example.queuecarebackend.common.persistence.RecordStatus;
 import org.example.queuecarebackend.facility.dto.FacilityRequest;
+import org.example.queuecarebackend.facility.dto.FacilityStatusFilter;
 import org.example.queuecarebackend.facility.entity.Facility;
 import org.example.queuecarebackend.facility.repository.FacilityRepository;
 import org.example.queuecarebackend.facility.service.FacilityService;
@@ -19,6 +20,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 
 import java.lang.reflect.Field;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,6 +65,168 @@ class FacilityServiceTest {
 
         assertThat(result.content()).isEmpty();
         verify(facilityRepository).findDiscoverable(" Clinic ", " Street ", pageable);
+    }
+
+    @Test
+    void systemAdminManagementQueryUsesRequestedFiltersWithoutScopeRestrictions() {
+        Account actor = new Account("system@example.test", "test-only-hash", "System", null);
+        actor.assignAdminScope(AdminScope.SYSTEM, null, null);
+        when(authorizationService.currentAccount()).thenReturn(actor);
+        var pageable = PageRequest.of(0, 20);
+        when(facilityRepository.findForAdministration(
+                null,
+                null,
+                RecordStatus.INACTIVE,
+                "Clinic",
+                "Street",
+                pageable
+        )).thenReturn(new PageImpl<>(List.of(), pageable, 0));
+
+        var result = service.findForAdministration(
+                "Clinic",
+                "Street",
+                null,
+                FacilityStatusFilter.INACTIVE,
+                pageable
+        );
+
+        assertThat(result.content()).isEmpty();
+        verify(authorizationService).ensureFacilityScope(null, null);
+        verify(facilityRepository).findForAdministration(
+                null, null, RecordStatus.INACTIVE, "Clinic", "Street", pageable
+        );
+    }
+
+    @Test
+    void organizationAdminManagementQueryIsScopedToAssignedOrganization() {
+        UUID organizationId = UUID.randomUUID();
+        Account actor = new Account("org@example.test", "test-only-hash", "Organization", null);
+        actor.assignAdminScope(AdminScope.ORGANIZATION, organizationId, null);
+        when(authorizationService.currentAccount()).thenReturn(actor);
+        var pageable = PageRequest.of(0, 20);
+        when(facilityRepository.findForAdministration(
+                organizationId,
+                null,
+                RecordStatus.ACTIVE,
+                null,
+                null,
+                pageable
+        )).thenReturn(new PageImpl<>(List.of(), pageable, 0));
+
+        var result = service.findForAdministration(
+                null,
+                null,
+                null,
+                FacilityStatusFilter.ACTIVE,
+                pageable
+        );
+
+        assertThat(result.content()).isEmpty();
+        verify(authorizationService).ensureFacilityScope(organizationId, null);
+        verify(facilityRepository).findForAdministration(
+                organizationId, null, RecordStatus.ACTIVE, null, null, pageable
+        );
+    }
+
+    @Test
+    void facilityAdminManagementQueryIsScopedToAssignedFacility() {
+        UUID organizationId = UUID.randomUUID();
+        UUID facilityId = UUID.randomUUID();
+        Account actor = new Account("facility@example.test", "test-only-hash", "Facility", null);
+        actor.assignAdminScope(AdminScope.FACILITY, organizationId, facilityId);
+        when(authorizationService.currentAccount()).thenReturn(actor);
+        var pageable = PageRequest.of(0, 20);
+        when(facilityRepository.findForAdministration(
+                null,
+                facilityId,
+                null,
+                null,
+                null,
+                pageable
+        )).thenReturn(new PageImpl<>(List.of(), pageable, 0));
+
+        var result = service.findForAdministration(
+                null,
+                null,
+                null,
+                FacilityStatusFilter.ALL,
+                pageable
+        );
+
+        assertThat(result.content()).isEmpty();
+        verify(authorizationService).ensureFacilityScope(organizationId, facilityId);
+        verify(facilityRepository).findForAdministration(
+                null, facilityId, null, null, null, pageable
+        );
+    }
+
+    @Test
+    void facilityAdminQueryRemainsRestrictedToAssignedFacilityWithOrganizationFilter() {
+        UUID organizationId = UUID.randomUUID();
+        UUID facilityId = UUID.randomUUID();
+        UUID requestedOrganizationId = UUID.randomUUID();
+        Account actor = new Account("facility@example.test", "test-only-hash", "Facility", null);
+        actor.assignAdminScope(AdminScope.FACILITY, organizationId, facilityId);
+        when(authorizationService.currentAccount()).thenReturn(actor);
+        var pageable = PageRequest.of(0, 20);
+        when(facilityRepository.findForAdministration(
+                requestedOrganizationId,
+                facilityId,
+                null,
+                null,
+                null,
+                pageable
+        )).thenReturn(new PageImpl<>(List.of(), pageable, 0));
+
+        var result = service.findForAdministration(
+                null,
+                null,
+                requestedOrganizationId,
+                FacilityStatusFilter.ALL,
+                pageable
+        );
+
+        assertThat(result.content()).isEmpty();
+        verify(authorizationService).ensureFacilityScope(organizationId, facilityId);
+        verify(facilityRepository).findForAdministration(
+                requestedOrganizationId, facilityId, null, null, null, pageable
+        );
+    }
+
+    @Test
+    void adminDetailIncludesInactiveFacilityUnderInactiveOrganizationAndStatusChangeIsAudited() {
+        UUID organizationId = UUID.randomUUID();
+        UUID facilityId = UUID.randomUUID();
+        Organization organization = new Organization("Inactive Org", null, null);
+        organization.changeStatus(RecordStatus.INACTIVE);
+        setId(organization, organizationId);
+        Facility facility = new Facility(organization, "Clinic", "Street", null, null);
+        facility.changeStatus(RecordStatus.INACTIVE);
+        setId(facility, facilityId);
+        Account actor = new Account("system@example.test", "test-only-hash", "System", null);
+        actor.assignAdminScope(AdminScope.SYSTEM, null, null);
+        when(authorizationService.currentAccount()).thenReturn(actor);
+        when(facilityRepository.findById(facilityId)).thenReturn(java.util.Optional.of(facility));
+
+        var response = service.findForAdministration(facilityId);
+        assertThat(response.status()).isEqualTo(RecordStatus.INACTIVE);
+
+        var activated = service.updateStatus(
+                facilityId,
+                new org.example.queuecarebackend.common.dto.StatusUpdateRequest(RecordStatus.ACTIVE)
+        );
+
+        assertThat(activated.status()).isEqualTo(RecordStatus.ACTIVE);
+        assertThat(organization.getStatus()).isEqualTo(RecordStatus.INACTIVE);
+        verify(auditService).record(
+                actor.getId(),
+                "FACILITY_STATUS_CHANGE",
+                "FACILITY",
+                facilityId.toString(),
+                "SUCCESS",
+                organizationId,
+                facilityId
+        );
     }
 
     @Test

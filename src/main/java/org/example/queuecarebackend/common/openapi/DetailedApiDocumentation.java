@@ -9,13 +9,22 @@ import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.responses.ApiResponses;
 import org.example.queuecarebackend.common.health.HealthController;
 import org.example.queuecarebackend.department.controller.DepartmentController;
+import org.example.queuecarebackend.department.controller.DepartmentAdminController;
 import org.example.queuecarebackend.department.controller.FacilityDepartmentController;
+import org.example.queuecarebackend.doctor.controller.DoctorAdminController;
+import org.example.queuecarebackend.doctor.controller.DoctorScheduleController;
+import org.example.queuecarebackend.doctor.controller.DoctorSelfController;
+import org.example.queuecarebackend.doctor.controller.DoctorServiceController;
 import org.example.queuecarebackend.facility.controller.FacilityController;
+import org.example.queuecarebackend.facility.controller.FacilityAdminController;
+import org.example.queuecarebackend.facilityservice.controller.FacilityServiceController;
 import org.example.queuecarebackend.identity.controller.AdminUserController;
 import org.example.queuecarebackend.identity.controller.AuthController;
+import org.example.queuecarebackend.medicalservice.controller.MedicalServiceController;
 import org.example.queuecarebackend.organization.controller.OrganizationController;
 import org.example.queuecarebackend.patient.controller.AdminPatientProfileController;
 import org.example.queuecarebackend.patient.controller.PatientProfileController;
+import org.example.queuecarebackend.specialty.controller.SpecialtyController;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -37,6 +46,9 @@ public class DetailedApiDocumentation {
 
     Operation customize(Operation operation, HandlerMethod handlerMethod) {
         OperationDoc doc = documentation.get(key(handlerMethod));
+        if (doc == null && isAdditionalController(handlerMethod.getBeanType())) {
+            doc = additionalControllerDocumentation(handlerMethod);
+        }
         if (doc == null) {
             throw new IllegalStateException("Missing OpenAPI documentation for " + key(handlerMethod));
         }
@@ -245,10 +257,125 @@ public class DetailedApiDocumentation {
         if (controller == OrganizationController.class) return "Organizations";
         if (controller == FacilityController.class) return "Facilities";
         if (controller == DepartmentController.class
-                || controller == FacilityDepartmentController.class) return "Departments";
+                || controller == FacilityDepartmentController.class
+                || controller == DepartmentAdminController.class) return "Departments";
+        if (controller == FacilityAdminController.class) return "Facilities";
         if (controller == PatientProfileController.class) return "Patient Self-Service";
         if (controller == AdminPatientProfileController.class) return "Administrative Patients";
+        if (controller == DoctorAdminController.class || controller == DoctorScheduleController.class
+                || controller == DoctorServiceController.class) return "Doctor Administration";
+        if (controller == DoctorSelfController.class) return "Doctor Self-Service";
+        if (controller == SpecialtyController.class) return "Specialties";
+        if (controller == MedicalServiceController.class) return "Medical Services";
+        if (controller == FacilityServiceController.class) return "Facility Services";
         return "API";
+    }
+
+    private boolean isAdditionalController(Class<?> controller) {
+        return Set.of(
+                FacilityAdminController.class,
+                DepartmentAdminController.class,
+                DoctorAdminController.class,
+                DoctorScheduleController.class,
+                DoctorSelfController.class,
+                DoctorServiceController.class,
+                SpecialtyController.class,
+                MedicalServiceController.class,
+                FacilityServiceController.class
+        ).contains(controller);
+    }
+
+    private OperationDoc additionalControllerDocumentation(HandlerMethod handlerMethod) {
+        String method = handlerMethod.getMethod().getName();
+        boolean publicRead = (handlerMethod.getBeanType() == SpecialtyController.class && method.equals("publicList"))
+                || (handlerMethod.getBeanType() == MedicalServiceController.class && method.equals("listPublic"));
+        int successStatus = method.startsWith("create") || method.startsWith("add")
+                ? 201
+                : method.startsWith("delete") ? 204 : 200;
+        List<QueryParameterDoc> queryParameters = List.of();
+        if (handlerMethod.getBeanType() == DoctorAdminController.class && method.equals("list")) {
+            queryParameters = List.of(
+                    textQuery("keyword", "Optional search text in doctor name or code; maximum 150 characters.", 150),
+                    uuidQuery("facilityId", "Optional facility filter."),
+                    uuidQuery("specialtyId", "Optional specialty filter."),
+                    enumQuery("status", "Optional ACTIVE, INACTIVE, or ALL status filter.",
+                            List.of("ACTIVE", "INACTIVE", "ALL")),
+                    discoveryPage(),
+                    discoverySize(),
+                    doctorSort()
+            );
+        } else if ((handlerMethod.getBeanType() == SpecialtyController.class
+                && method.equals("adminList"))
+                || (handlerMethod.getBeanType() == MedicalServiceController.class
+                && method.equals("listAdmin"))) {
+            queryParameters = List.of(
+                    enumQuery("status", "Optional ACTIVE, INACTIVE, or ALL status filter.",
+                            List.of("ACTIVE", "INACTIVE", "ALL")),
+                    discoveryPage(),
+                    discoverySize(),
+                    discoverySort()
+            );
+        } else if ((handlerMethod.getBeanType() == SpecialtyController.class && method.equals("publicList"))
+                || (handlerMethod.getBeanType() == MedicalServiceController.class && method.equals("listPublic"))) {
+            queryParameters = List.of(discoveryPage(), discoverySize(), discoverySort());
+        } else if (handlerMethod.getBeanType() == FacilityServiceController.class && method.equals("list")) {
+            queryParameters = List.of(enumQuery(
+                    "status", "Optional ACTIVE, INACTIVE, or ALL status filter.",
+                    List.of("ACTIVE", "INACTIVE", "ALL")
+            ));
+        } else if (handlerMethod.getBeanType() == FacilityAdminController.class
+                && Set.of("findAll", "findByOrganization").contains(method)) {
+            List<QueryParameterDoc> facilityFilters = new ArrayList<>(discoveryFacilityParameters());
+            facilityFilters.add(0, enumQuery("status", "ACTIVE, INACTIVE, or ALL; defaults to ALL.",
+                    List.of("ALL", "ACTIVE", "INACTIVE")));
+            if (method.equals("findAll")) {
+                facilityFilters.add(0, uuidQuery("organizationId", "Optional organization filter."));
+            }
+            queryParameters = List.copyOf(facilityFilters);
+        } else if (handlerMethod.getBeanType() == DepartmentAdminController.class
+                && Set.of("findAll", "findByFacility").contains(method)) {
+            List<QueryParameterDoc> departmentFilters = new ArrayList<>(discoveryDepartmentParameters());
+            departmentFilters.add(0, enumQuery("status", "ACTIVE, INACTIVE, or ALL; defaults to ALL.",
+                    List.of("ALL", "ACTIVE", "INACTIVE")));
+            if (method.equals("findAll")) {
+                departmentFilters.add(0, uuidQuery("facilityId", "Optional facility filter."));
+            }
+            queryParameters = List.copyOf(departmentFilters);
+        }
+        String summary = "Management operation: " + method;
+        String description = publicRead
+                ? "Returns active reference data for doctor and care-service workflows."
+                : "Performs the requested management operation. Administrative reads and writes enforce the "
+                        + "caller's AdminScope in the service layer; self-service identity is derived from the "
+                        + "authenticated account.";
+        return new OperationDoc(
+                successStatus,
+                summary,
+                description,
+                successStatus == 204 ? "Operation completed; no response body." : "Operation completed successfully.",
+                queryParameters,
+                Set.of(400, 401, 403, 404, 409, 500)
+        );
+    }
+
+    private QueryParameterDoc doctorSort() {
+        Schema<String> schema = querySchema("string");
+        schema.setDefault("fullName,asc");
+        schema.setEnum(List.of("fullName,asc", "fullName,desc"));
+        return new QueryParameterDoc("sort",
+                "Sort by fullName ascending or descending; default fullName,asc.", schema);
+    }
+
+    private QueryParameterDoc uuidQuery(String name, String description) {
+        Schema<String> schema = querySchema("string");
+        schema.setFormat("uuid");
+        return new QueryParameterDoc(name, description, schema);
+    }
+
+    private QueryParameterDoc enumQuery(String name, String description, List<String> values) {
+        Schema<String> schema = querySchema("string");
+        schema.setEnum(values);
+        return new QueryParameterDoc(name, description, schema);
     }
 
     private String key(HandlerMethod handlerMethod) {

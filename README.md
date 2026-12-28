@@ -690,6 +690,10 @@ Trong profile `prod`, issuer và audience bắt buộc. Đối với database, c
 
 Session revocation hiện dùng cột `accounts.session_version`. Schema PostgreSQL phải được cập nhật để có cột này **trước khi triển khai phiên bản backend mới**; nếu thiếu, thao tác phát hành hoặc kiểm tra session có thể lỗi. Không dựa vào việc ứng dụng tự cập nhật schema ở production. Thay đổi schema cần được thực hiện và xác minh riêng theo quy trình database được phê duyệt; hướng dẫn này không chạy migration hay thay đổi database.
 
+#### Doctor management schema
+
+Doctor management adds the PostgreSQL DDL in [`src/main/resources/db/manual/V20261229_01__doctor_management.sql`](src/main/resources/db/manual/V20261229_01__doctor_management.sql). This project does not currently include Flyway or Liquibase, so the versioned SQL is a manual migration artifact and is **not applied automatically** by the application. Review and apply it through the approved database change process before deploying Doctor APIs; do not rely on `ddl-auto=update` to create the partial unique index that prevents duplicate active Doctor-Facility-Department assignments.
+
 #### Chạy PostgreSQL integration test
 
 `PostgreSqlPersistenceIntegrationTest` chỉ được kích hoạt khi environment variable `DB_URL` khớp `jdbc:postgresql:.+` (xem `@EnabledIfEnvironmentVariable`). Test cần thêm `SPRING_DATASOURCE_URL` trỏ tới database test và `QUEUECARE_DB_USERNAME` / `QUEUECARE_DB_PASSWORD` có quyền kết nối. `DB_URL` chỉ là gate; nếu chỉ đặt `DB_URL`, datasource vẫn lấy URL mặc định hoặc override `SPRING_DATASOURCE_URL`. Test không tự chạy với PostgreSQL trong `./gradlew.bat test` nếu điều kiện trên không thỏa. Dependency PostgreSQL là runtime dependency; H2 được khai báo cho test. Build hiện không khai báo Testcontainers.

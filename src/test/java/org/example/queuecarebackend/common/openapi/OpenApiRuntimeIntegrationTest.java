@@ -58,16 +58,32 @@ class OpenApiRuntimeIntegrationTest {
     private static final Set<String> HTTP_METHODS = Set.of(
             "get", "post", "put", "patch", "delete", "options", "head", "trace"
     );
-    private static final Map<String, Set<String>> EXPECTED_QUERY_PARAMETERS = Map.of(
-            "GET /api/v1/admin/users", Set.of("page", "size", "sort"),
-            "GET /api/v1/organizations", Set.of("keyword", "page", "size", "sort"),
-            "GET /api/v1/facilities", Set.of("keyword", "address", "page", "size", "sort"),
-            "GET /api/v1/organizations/{organizationId}/facilities",
-            Set.of("keyword", "address", "page", "size", "sort"),
-            "GET /api/v1/departments", Set.of("keyword", "page", "size", "sort"),
-            "GET /api/v1/facilities/{facilityId}/departments", Set.of("keyword", "page", "size", "sort"),
-            "GET /api/v1/patients", Set.of("page", "size", "sort"),
-            "GET /api/v1/admin/patients", Set.of("page", "size", "sort")
+    private static final Map<String, Set<String>> EXPECTED_QUERY_PARAMETERS = Map.ofEntries(
+            Map.entry("GET /api/v1/admin/users", Set.of("page", "size", "sort")),
+            Map.entry("GET /api/v1/organizations", Set.of("keyword", "page", "size", "sort")),
+            Map.entry("GET /api/v1/facilities", Set.of("keyword", "address", "page", "size", "sort")),
+            Map.entry("GET /api/v1/organizations/{organizationId}/facilities",
+                    Set.of("keyword", "address", "page", "size", "sort")),
+            Map.entry("GET /api/v1/departments", Set.of("keyword", "page", "size", "sort")),
+            Map.entry("GET /api/v1/facilities/{facilityId}/departments",
+                    Set.of("keyword", "page", "size", "sort")),
+            Map.entry("GET /api/v1/patients", Set.of("page", "size", "sort")),
+            Map.entry("GET /api/v1/admin/patients", Set.of("page", "size", "sort")),
+            Map.entry("GET /api/v1/admin/facilities",
+                    Set.of("organizationId", "keyword", "address", "status", "page", "size", "sort")),
+            Map.entry("GET /api/v1/admin/organizations/{organizationId}/facilities",
+                    Set.of("keyword", "address", "status", "page", "size", "sort")),
+            Map.entry("GET /api/v1/admin/departments",
+                    Set.of("facilityId", "keyword", "status", "page", "size", "sort")),
+            Map.entry("GET /api/v1/admin/facilities/{facilityId}/departments",
+                    Set.of("keyword", "status", "page", "size", "sort")),
+            Map.entry("GET /api/v1/admin/doctors",
+                    Set.of("keyword", "facilityId", "specialtyId", "status", "page", "size", "sort")),
+            Map.entry("GET /api/v1/specialties", Set.of("page", "size", "sort")),
+            Map.entry("GET /api/v1/admin/specialties", Set.of("status", "page", "size", "sort")),
+            Map.entry("GET /api/v1/services", Set.of("page", "size", "sort")),
+            Map.entry("GET /api/v1/admin/services", Set.of("status", "page", "size", "sort")),
+            Map.entry("GET /api/v1/admin/facilities/{facilityId}/services", Set.of("status"))
     );
     private static final Set<String> DISCOVERY_COLLECTION_OPERATIONS = Set.of(
             "GET /api/v1/organizations",
@@ -222,10 +238,10 @@ class OpenApiRuntimeIntegrationTest {
             }
         }
 
-        assertThat(operationCount).isEqualTo(45);
-        assertThat(publicOperationCount).isEqualTo(13);
-        assertThat(protectedOperationCount).isEqualTo(32);
-        assertThat(noContentOperationCount).isEqualTo(3);
+        assertThat(operationCount).isEqualTo(91);
+        assertThat(publicOperationCount).isEqualTo(14);
+        assertThat(protectedOperationCount).isEqualTo(77);
+        assertThat(noContentOperationCount).isEqualTo(4);
         assertThat(ownPatientList).isNotNull();
         assertThat(adminPatientList).isNotNull();
         assertPatientPagination(ownPatientList, true, queryParameterMismatches);

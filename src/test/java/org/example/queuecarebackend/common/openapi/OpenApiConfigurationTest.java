@@ -8,14 +8,23 @@ import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import org.example.queuecarebackend.common.health.HealthController;
+import org.example.queuecarebackend.department.controller.DepartmentAdminController;
 import org.example.queuecarebackend.department.controller.DepartmentController;
 import org.example.queuecarebackend.department.controller.FacilityDepartmentController;
+import org.example.queuecarebackend.doctor.controller.DoctorAdminController;
+import org.example.queuecarebackend.doctor.controller.DoctorScheduleController;
+import org.example.queuecarebackend.doctor.controller.DoctorSelfController;
+import org.example.queuecarebackend.doctor.controller.DoctorServiceController;
+import org.example.queuecarebackend.facility.controller.FacilityAdminController;
 import org.example.queuecarebackend.facility.controller.FacilityController;
+import org.example.queuecarebackend.facilityservice.controller.FacilityServiceController;
 import org.example.queuecarebackend.identity.controller.AdminUserController;
 import org.example.queuecarebackend.identity.controller.AuthController;
+import org.example.queuecarebackend.medicalservice.controller.MedicalServiceController;
 import org.example.queuecarebackend.patient.controller.AdminPatientProfileController;
 import org.example.queuecarebackend.patient.controller.PatientProfileController;
 import org.example.queuecarebackend.organization.controller.OrganizationController;
+import org.example.queuecarebackend.specialty.controller.SpecialtyController;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.data.domain.Pageable;
@@ -47,7 +56,16 @@ class OpenApiConfigurationTest {
             DepartmentController.class,
             FacilityDepartmentController.class,
             PatientProfileController.class,
-            AdminPatientProfileController.class
+            AdminPatientProfileController.class,
+            FacilityAdminController.class,
+            DepartmentAdminController.class,
+            DoctorAdminController.class,
+            DoctorScheduleController.class,
+            DoctorSelfController.class,
+            DoctorServiceController.class,
+            SpecialtyController.class,
+            MedicalServiceController.class,
+            FacilityServiceController.class
     );
 
     private final OpenApiConfiguration configuration = new OpenApiConfiguration();
@@ -137,7 +155,9 @@ class OpenApiConfigurationTest {
                         assertThat(operation.getDescription()).isNotBlank();
                         assertQueryParameters(operation, controller, method);
                         int expectedSuccess = expectedSuccessStatus(method, requestMapping);
-                        assertThat(operation.getResponses()).containsKey(Integer.toString(expectedSuccess));
+                        assertThat(operation.getResponses())
+                                .as("%s#%s", controller.getSimpleName(), method.getName())
+                                .containsKey(Integer.toString(expectedSuccess));
                         if (expectedSuccess == 204) {
                             assertThat(operation.getResponses().get("204").getContent()).isNull();
                         } else if (!(controller == HealthController.class
@@ -205,9 +225,9 @@ class OpenApiConfigurationTest {
             }
         }
 
-        assertThat(operationCount).isEqualTo(45);
-        assertThat(publicCount).isEqualTo(13);
-        assertThat(protectedCount).isEqualTo(32);
+        assertThat(operationCount).isEqualTo(91);
+        assertThat(publicCount).isEqualTo(14);
+        assertThat(protectedCount).isEqualTo(77);
     }
 
     private Operation operationFor(
@@ -264,7 +284,9 @@ class OpenApiConfigurationTest {
             return 204;
         }
         if (Arrays.asList(mapping.method()).contains(RequestMethod.POST)
-                && Set.of("register", "create").contains(method.getName())) {
+                && (Set.of("register").contains(method.getName())
+                || method.getName().startsWith("create")
+                || method.getName().startsWith("add"))) {
             return 201;
         }
         return 200;
@@ -283,6 +305,25 @@ class OpenApiConfigurationTest {
                 || (controller == org.example.queuecarebackend.department.controller.FacilityDepartmentController.class
                 && method.getName().equals("findByFacility"))) {
             expected = Set.of("keyword", "page", "size", "sort");
+        } else if (controller == DoctorAdminController.class && method.getName().equals("list")) {
+            expected = Set.of("keyword", "facilityId", "specialtyId", "status", "page", "size", "sort");
+        } else if ((controller == SpecialtyController.class && method.getName().equals("publicList"))
+                || (controller == MedicalServiceController.class && method.getName().equals("listPublic"))) {
+            expected = Set.of("page", "size", "sort");
+        } else if ((controller == SpecialtyController.class && method.getName().equals("adminList"))
+                || (controller == MedicalServiceController.class && method.getName().equals("listAdmin"))) {
+            expected = Set.of("status", "page", "size", "sort");
+        } else if (controller == FacilityServiceController.class && method.getName().equals("list")) {
+            expected = Set.of("status");
+        } else if (controller == FacilityAdminController.class && method.getName().equals("findAll")) {
+            expected = Set.of("organizationId", "keyword", "address", "status", "page", "size", "sort");
+        } else if (controller == FacilityAdminController.class
+                && method.getName().equals("findByOrganization")) {
+            expected = Set.of("keyword", "address", "status", "page", "size", "sort");
+        } else if (controller == DepartmentAdminController.class && method.getName().equals("findAll")) {
+            expected = Set.of("facilityId", "keyword", "status", "page", "size", "sort");
+        } else if (controller == DepartmentAdminController.class && method.getName().equals("findByFacility")) {
+            expected = Set.of("keyword", "status", "page", "size", "sort");
         } else if ((controller == PatientProfileController.class || controller == AdminPatientProfileController.class)
                 && method.getName().equals("findAll")) {
             expected = Set.of("page", "size", "sort");
@@ -403,6 +444,10 @@ class OpenApiConfigurationTest {
 
     private boolean isExpectedPublic(Class<?> controller, Method method, String path) {
         if (controller == HealthController.class) {
+            return true;
+        }
+        if ((controller == SpecialtyController.class && method.getName().equals("publicList"))
+                || (controller == MedicalServiceController.class && method.getName().equals("listPublic"))) {
             return true;
         }
         if (controller == AuthController.class) {

@@ -130,6 +130,12 @@ public class AdministrativeUserService {
         Account actor = authorizationService.currentAccount();
         authorizationService.requireAdmin();
         AccountRole role = request.role() == null ? AccountRole.ROLE_USER : request.role();
+        if (role == AccountRole.ROLE_DOCTOR) {
+            throw new BusinessException(
+                    "ROLE_DOCTOR chỉ được cấp khi liên kết hồ sơ bác sĩ",
+                    HttpStatus.FORBIDDEN
+            );
+        }
         if (role == AccountRole.ROLE_ADMIN) {
             authorizationService.requireSystemAdmin();
             validateAdminScope(request.adminScope(), request.organizationId(), request.facilityId());
@@ -191,7 +197,19 @@ public class AdministrativeUserService {
     public AccountResponse updateRoles(UUID id, RolesRequest request) {
         Account actor = authorizationService.currentAccount();
         authorizationService.requireSystemAdmin();
+        if (request.roles().contains(AccountRole.ROLE_DOCTOR)) {
+            throw new BusinessException(
+                    "ROLE_DOCTOR chỉ được cấp khi liên kết hồ sơ bác sĩ",
+                    HttpStatus.FORBIDDEN
+            );
+        }
         Account account = getAccount(id);
+        if (account.getRoles().contains(AccountRole.ROLE_DOCTOR)) {
+            throw new BusinessException(
+                    "Vai trò Doctor chỉ được quản lý qua hồ sơ bác sĩ",
+                    HttpStatus.FORBIDDEN
+            );
+        }
         boolean removesAdmin = !request.roles().contains(AccountRole.ROLE_ADMIN);
         boolean movesAwayFromSystem = request.roles().contains(AccountRole.ROLE_ADMIN)
                 && request.adminScope() != AdminScope.SYSTEM;

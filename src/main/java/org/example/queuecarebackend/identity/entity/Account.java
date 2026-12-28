@@ -88,6 +88,10 @@ public class Account extends AuditableEntity {
         this.roles.addAll(roles);
     }
 
+    public void addRole(AccountRole role) {
+        this.roles.add(role);
+    }
+
     public void assignAdminScope(AdminScope scope, UUID organizationId, UUID facilityId) {
         if (scope == null
                 || (scope == AdminScope.SYSTEM && (organizationId != null || facilityId != null))

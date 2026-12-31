@@ -8,6 +8,10 @@ import org.example.queuecarebackend.common.exception.DuplicateResourceException;
 import org.example.queuecarebackend.common.exception.ResourceNotFoundException;
 import org.example.queuecarebackend.common.persistence.RecordStatus;
 import org.example.queuecarebackend.common.response.PageResponse;
+import org.example.queuecarebackend.facility.entity.Facility;
+import org.example.queuecarebackend.facility.repository.FacilityRepository;
+import org.example.queuecarebackend.identity.entity.Account;
+import org.example.queuecarebackend.identity.entity.AdminScope;
 import org.example.queuecarebackend.identity.service.AuditService;
 import org.example.queuecarebackend.identity.service.AuthorizationService;
 import org.example.queuecarebackend.organization.dto.OrganizationRequest;
@@ -23,13 +27,16 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class OrganizationService {
     private final OrganizationRepository organizationRepository;
+    private final FacilityRepository facilityRepository;
     private final AuthorizationService authorizationService;
     private final AuditService auditService;
 
     public OrganizationService(OrganizationRepository organizationRepository,
+            FacilityRepository facilityRepository,
             AuthorizationService authorizationService,
             AuditService auditService) {
         this.organizationRepository = organizationRepository;
+        this.facilityRepository = facilityRepository;
         this.authorizationService = authorizationService;
         this.auditService = auditService;
     }
@@ -52,6 +59,10 @@ public class OrganizationService {
             String keyword,
             String status,
             Pageable pageable) {
+        Account account = authorizationService.currentAccount();
+        authorizationService.requireAdmin();
+        UUID scopedOrganizationId = organizationListScope(account);
+
         RecordStatus recordStatus = null;
 
         if (status != null && !status.isBlank()) {
@@ -69,17 +80,86 @@ public class OrganizationService {
                 organizationRepository.findDiscoverable(
                         keyword,
                         recordStatus,
+                        scopedOrganizationId,
                         pageable),
                 this::toResponse);
     }
 
     @Transactional(readOnly = true)
     public OrganizationResponse findById(UUID id) {
+        Account account = authorizationService.currentAccount();
+        authorizationService.requireAdmin();
+        authorizeOrganizationDetail(account, id);
         Organization organization = getOrganization(id);
-        if (organization.getStatus() != RecordStatus.ACTIVE) {
-            throw new ResourceNotFoundException("Không tìm thấy tổ chức");
-        }
         return toResponse(organization);
+    }
+
+    private UUID organizationListScope(Account account) {
+        if (account.getAdminScope() == AdminScope.SYSTEM
+                && account.getOrganizationId() == null
+                && account.getFacilityId() == null) {
+            return null;
+        }
+        if (account.getAdminScope() == AdminScope.ORGANIZATION
+                && account.getOrganizationId() != null
+                && account.getFacilityId() == null
+                && organizationRepository.existsById(account.getOrganizationId())) {
+            return account.getOrganizationId();
+        }
+        if (account.getAdminScope() == AdminScope.FACILITY) {
+            throw new org.example.queuecarebackend.common.exception.BusinessException(
+                    "Quản trị viên cơ sở không thể xem danh sách tổ chức",
+                    HttpStatus.FORBIDDEN);
+        }
+        throw new org.example.queuecarebackend.common.exception.BusinessException(
+                "Phạm vi quản trị tổ chức không hợp lệ",
+                HttpStatus.FORBIDDEN);
+    }
+
+    private void authorizeOrganizationDetail(Account account, UUID organizationId) {
+        if (account.getAdminScope() == AdminScope.SYSTEM
+                && account.getOrganizationId() == null
+                && account.getFacilityId() == null) {
+            return;
+        }
+        if (account.getAdminScope() == AdminScope.ORGANIZATION
+                && account.getOrganizationId() != null
+                && account.getFacilityId() == null) {
+            if (account.getOrganizationId().equals(organizationId)) {
+                return;
+            }
+            throw new org.example.queuecarebackend.common.exception.BusinessException(
+                    "Tổ chức nằm ngoài phạm vi quản lý",
+                    HttpStatus.FORBIDDEN);
+        }
+        if (account.getAdminScope() == AdminScope.FACILITY) {
+            UUID parentOrganizationId = getFacilityOrganizationId(account);
+            if (parentOrganizationId.equals(organizationId)) {
+                return;
+            }
+        }
+        throw new org.example.queuecarebackend.common.exception.BusinessException(
+                "Tổ chức nằm ngoài phạm vi quản lý",
+                HttpStatus.FORBIDDEN);
+    }
+
+    private UUID getFacilityOrganizationId(Account account) {
+        if (account.getOrganizationId() == null || account.getFacilityId() == null) {
+            throw new org.example.queuecarebackend.common.exception.BusinessException(
+                    "Phạm vi quản trị cơ sở không hợp lệ",
+                    HttpStatus.FORBIDDEN);
+        }
+        Facility facility = facilityRepository.findById(account.getFacilityId())
+                .orElseThrow(() -> new org.example.queuecarebackend.common.exception.BusinessException(
+                        "Không xác định được tổ chức của cơ sở quản lý",
+                        HttpStatus.FORBIDDEN));
+        if (facility.getOrganization() == null
+                || !account.getOrganizationId().equals(facility.getOrganization().getId())) {
+            throw new org.example.queuecarebackend.common.exception.BusinessException(
+                    "Phạm vi quản trị cơ sở không hợp lệ",
+                    HttpStatus.FORBIDDEN);
+        }
+        return facility.getOrganization().getId();
     }
 
     @Transactional

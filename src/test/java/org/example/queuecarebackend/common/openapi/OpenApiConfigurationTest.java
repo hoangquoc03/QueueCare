@@ -226,8 +226,8 @@ class OpenApiConfigurationTest {
         }
 
         assertThat(operationCount).isEqualTo(91);
-        assertThat(publicCount).isEqualTo(14);
-        assertThat(protectedCount).isEqualTo(77);
+        assertThat(publicCount).isEqualTo(13);
+        assertThat(protectedCount).isEqualTo(78);
     }
 
     private Operation operationFor(

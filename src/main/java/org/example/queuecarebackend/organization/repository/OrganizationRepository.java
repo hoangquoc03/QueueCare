@@ -12,6 +12,8 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
+import java.util.UUID;
+
 public interface OrganizationRepository extends JpaRepository<Organization, UUID>,
         JpaSpecificationExecutor<Organization> {
 
@@ -28,6 +30,7 @@ public interface OrganizationRepository extends JpaRepository<Organization, UUID
     default Page<Organization> findDiscoverable(
             String keyword,
             RecordStatus status,
+            UUID organizationId,
             Pageable pageable) {
         String pattern = DiscoveryQuerySupport.containsPattern(keyword, 150);
 
@@ -38,6 +41,12 @@ public interface OrganizationRepository extends JpaRepository<Organization, UUID
                 predicate = criteriaBuilder.and(
                         predicate,
                         criteriaBuilder.equal(root.get("status"), status));
+            }
+
+            if (organizationId != null) {
+                predicate = criteriaBuilder.and(
+                        predicate,
+                        criteriaBuilder.equal(root.get("id"), organizationId));
             }
 
             if (pattern != null) {

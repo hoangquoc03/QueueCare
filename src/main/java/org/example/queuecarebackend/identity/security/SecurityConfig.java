@@ -39,6 +39,9 @@ public class SecurityConfig {
                                 "/api/v1/auth/refresh").permitAll()
                         .requestMatchers("/api/v1/auth/**").authenticated()
                         .requestMatchers(HttpMethod.GET,
+                                "/api/v1/organizations",
+                                "/api/v1/organizations/*").authenticated()
+                        .requestMatchers(HttpMethod.GET,
                                 "/api/v1/organizations/**",
                                 "/api/v1/facilities/**",
                                 "/api/v1/departments/**",

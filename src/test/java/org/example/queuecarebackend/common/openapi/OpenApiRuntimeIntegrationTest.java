@@ -239,8 +239,8 @@ class OpenApiRuntimeIntegrationTest {
         }
 
         assertThat(operationCount).isEqualTo(91);
-        assertThat(publicOperationCount).isEqualTo(14);
-        assertThat(protectedOperationCount).isEqualTo(77);
+        assertThat(publicOperationCount).isEqualTo(13);
+        assertThat(protectedOperationCount).isEqualTo(78);
         assertThat(noContentOperationCount).isEqualTo(4);
         assertThat(ownPatientList).isNotNull();
         assertThat(adminPatientList).isNotNull();

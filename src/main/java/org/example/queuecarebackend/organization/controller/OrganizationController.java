@@ -71,6 +71,7 @@ public class OrganizationController {
         }
 
         @GetMapping("/{id}")
+        @PreAuthorize("hasAuthority('ROLE_ADMIN')")
         public ApiResponse<OrganizationResponse> findById(@PathVariable UUID id) {
                 return ApiResponse.success(
                                 "Lấy thông tin tổ chức thành công",

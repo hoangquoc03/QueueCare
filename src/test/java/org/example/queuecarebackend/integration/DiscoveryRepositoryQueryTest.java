@@ -106,23 +106,31 @@ class DiscoveryRepositoryQueryTest {
         inactiveKeywordMatch.changeStatus(RecordStatus.INACTIVE);
         organizationRepository.saveAndFlush(inactiveKeywordMatch);
 
-        Page<Organization> activePage = organizationRepository.findDiscoverable(null, PageRequest.of(0, 20));
+        Page<Organization> activePage = organizationRepository.findDiscoverable(
+                null, RecordStatus.ACTIVE, null, PageRequest.of(0, 20));
         assertThat(activePage.getTotalElements()).isEqualTo(3);
-        assertThat(organizationRepository.findDiscoverable(" \t ", PageRequest.of(0, 20)).getTotalElements())
+        assertThat(organizationRepository.findDiscoverable(
+                " \t ", RecordStatus.ACTIVE, null, PageRequest.of(0, 20)).getTotalElements())
                 .isEqualTo(3);
-        assertThat(organizationRepository.findDiscoverable(" NỘI ", PageRequest.of(0, 20))
+        assertThat(organizationRepository.findDiscoverable(
+                " NỘI ", RecordStatus.ACTIVE, null, PageRequest.of(0, 20))
                 .getContent()).extracting(Organization::getName).containsExactly("Hospital Nội");
-        assertThat(organizationRepository.findDiscoverable("NỘI", PageRequest.of(0, 20)).getTotalElements())
+        assertThat(organizationRepository.findDiscoverable(
+                "NỘI", RecordStatus.ACTIVE, null, PageRequest.of(0, 20)).getTotalElements())
                 .isEqualTo(1);
-        assertThat(organizationRepository.findDiscoverable("noi", PageRequest.of(0, 20)).getContent()).isEmpty();
-        assertThat(organizationRepository.findDiscoverable("%_", PageRequest.of(0, 20))
+        assertThat(organizationRepository.findDiscoverable(
+                "noi", RecordStatus.ACTIVE, null, PageRequest.of(0, 20)).getContent()).isEmpty();
+        assertThat(organizationRepository.findDiscoverable(
+                "%_", RecordStatus.ACTIVE, null, PageRequest.of(0, 20))
                 .getContent()).extracting(Organization::getName).containsExactly("Care %_ Center");
 
-        Page<Organization> firstPage = organizationRepository.findDiscoverable(null, PageRequest.of(0, 2));
+        Page<Organization> firstPage = organizationRepository.findDiscoverable(
+                null, RecordStatus.ACTIVE, null, PageRequest.of(0, 2));
         assertThat(firstPage.getNumberOfElements()).isEqualTo(2);
         assertThat(firstPage.getTotalElements()).isEqualTo(3);
         assertThat(firstPage.getTotalPages()).isEqualTo(2);
-        assertThat(organizationRepository.findDiscoverable(null, PageRequest.of(0, 2)).getContent())
+        assertThat(organizationRepository.findDiscoverable(
+                null, RecordStatus.ACTIVE, null, PageRequest.of(0, 2)).getContent())
                 .extracting(Organization::getId)
                 .containsExactlyElementsOf(firstPage.getContent().stream().map(Organization::getId).toList());
     }
@@ -136,11 +144,14 @@ class DiscoveryRepositoryQueryTest {
         organizationRepository.saveAndFlush(new Organization("Care C\\D Center", null, null));
         organizationRepository.saveAndFlush(new Organization("Care CD Center", null, null));
 
-        assertThat(organizationRepository.findDiscoverable("100%", PageRequest.of(0, 20))
+        assertThat(organizationRepository.findDiscoverable(
+                "100%", RecordStatus.ACTIVE, null, PageRequest.of(0, 20))
                 .getContent()).extracting(Organization::getName).containsExactly("Care 100% Center");
-        assertThat(organizationRepository.findDiscoverable("A_B", PageRequest.of(0, 20))
+        assertThat(organizationRepository.findDiscoverable(
+                "A_B", RecordStatus.ACTIVE, null, PageRequest.of(0, 20))
                 .getContent()).extracting(Organization::getName).containsExactly("Care A_B Center");
-        assertThat(organizationRepository.findDiscoverable("C\\D", PageRequest.of(0, 20))
+        assertThat(organizationRepository.findDiscoverable(
+                "C\\D", RecordStatus.ACTIVE, null, PageRequest.of(0, 20))
                 .getContent()).extracting(Organization::getName).containsExactly("Care C\\D Center");
     }
 
@@ -398,17 +409,23 @@ class DiscoveryRepositoryQueryTest {
     void querySupportEnforcesSourceLengthLimitsAndInternalStableSort() {
         assertThat(DiscoveryQuerySupport.containsPattern("x".repeat(150), 150)).isNotNull();
         assertThat(DiscoveryQuerySupport.containsPattern("x".repeat(500), 500)).isNotNull();
-        assertThatThrownBy(() -> organizationRepository.findDiscoverable("x".repeat(151), PageRequest.of(0, 20)))
+        assertThatThrownBy(() -> organizationRepository.findDiscoverable(
+                "x".repeat(151), RecordStatus.ACTIVE, null, PageRequest.of(0, 20)))
                 .isInstanceOf(InvalidDiscoveryQueryException.class);
         assertThatThrownBy(() -> facilityRepository.findDiscoverable(
                 null, "x".repeat(501), PageRequest.of(0, 20)
         )).isInstanceOf(InvalidDiscoveryQueryException.class);
         assertThatThrownBy(() -> departmentRepository.findDiscoverable("x".repeat(151), PageRequest.of(0, 20)))
                 .isInstanceOf(InvalidDiscoveryQueryException.class);
-        assertThatThrownBy(() -> organizationRepository.findDiscoverable(null, PageRequest.of(0, 101)))
+        assertThatThrownBy(() -> organizationRepository.findDiscoverable(
+                null, RecordStatus.ACTIVE, null, PageRequest.of(0, 101)))
                 .isInstanceOf(InvalidDiscoveryQueryException.class);
-        assertThat(organizationRepository.findDiscoverable(null, PageRequest.of(0, 1)).getSize()).isEqualTo(1);
-        assertThat(organizationRepository.findDiscoverable(null, PageRequest.of(0, 100)).getSize()).isEqualTo(100);
+        assertThat(organizationRepository.findDiscoverable(
+                null, RecordStatus.ACTIVE, null, PageRequest.of(0, 1))
+                .getSize()).isEqualTo(1);
+        assertThat(organizationRepository.findDiscoverable(
+                null, RecordStatus.ACTIVE, null, PageRequest.of(0, 100))
+                .getSize()).isEqualTo(100);
 
         Pageable negativePage = mock(Pageable.class);
         when(negativePage.isUnpaged()).thenReturn(false);

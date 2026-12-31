@@ -133,6 +133,11 @@ public class OpenApiConfiguration {
             return "Yêu cầu ROLE_ADMIN và SYSTEM admin scope.";
         }
         if (controller == OrganizationController.class
+                && Set.of("findAll", "findById").contains(handlerMethod.getMethod().getName())) {
+            return "Yêu cầu ROLE_ADMIN; SYSTEM truy cập mọi tổ chức, ORGANIZATION chỉ truy cập tổ chức được gán, "
+                    + "FACILITY chỉ truy cập tổ chức cha đã xác minh từ Facility được gán.";
+        }
+        if (controller == OrganizationController.class
                 || controller == FacilityController.class
                 || controller == DepartmentController.class) {
             return "Yêu cầu ROLE_ADMIN; service áp dụng kiểm tra organization/facility scope.";

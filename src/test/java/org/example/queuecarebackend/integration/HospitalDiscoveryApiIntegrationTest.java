@@ -146,10 +146,8 @@ class HospitalDiscoveryApiIntegrationTest {
     }
 
     @Test
-    void allEightRoutesReturnIdenticalReadsForAnonymousAndAllAccountScopes() throws Exception {
+    void publicDiscoveryRoutesReturnIdenticalReadsForAnonymousAndAllAccountScopes() throws Exception {
         List<String> routes = List.of(
-                "/api/v1/organizations",
-                "/api/v1/organizations/" + activeOrganization.getId(),
                 "/api/v1/facilities",
                 "/api/v1/facilities/" + activeFacility.getId(),
                 "/api/v1/organizations/" + activeOrganization.getId() + "/facilities",
@@ -185,14 +183,18 @@ class HospitalDiscoveryApiIntegrationTest {
 
     @Test
     void filtersAreTrimmedAndBlankFiltersAreIgnored() throws Exception {
-        mockMvc.perform(get("/api/v1/organizations").param("keyword", " Hospital Alpha "))
+        mockMvc.perform(get("/api/v1/organizations")
+                        .header("Authorization", "Bearer " + tokens.get(SYSTEM_ADMIN))
+                        .param("keyword", " Hospital Alpha "))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalElements").value(1))
                 .andExpect(jsonPath("$.data.content[0].id").value(activeOrganization.getId().toString()));
 
-        mockMvc.perform(get("/api/v1/organizations").param("keyword", " \t "))
+        mockMvc.perform(get("/api/v1/organizations")
+                        .header("Authorization", "Bearer " + tokens.get(SYSTEM_ADMIN))
+                        .param("keyword", " \t "))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.totalElements").value(2));
+                        .andExpect(jsonPath("$.data.totalElements").value(3));
 
         mockMvc.perform(get("/api/v1/facilities")
                         .param("keyword", " Clinic ")
@@ -238,11 +240,15 @@ class HospitalDiscoveryApiIntegrationTest {
 
     @Test
     void sizeOneAndOneHundredAreAccepted() throws Exception {
-        mockMvc.perform(get("/api/v1/organizations").param("size", "1"))
+        mockMvc.perform(get("/api/v1/organizations")
+                        .header("Authorization", "Bearer " + tokens.get(SYSTEM_ADMIN))
+                        .param("size", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.size").value(1))
                 .andExpect(jsonPath("$.data.content.length()").value(1));
-        mockMvc.perform(get("/api/v1/organizations").param("size", "100"))
+        mockMvc.perform(get("/api/v1/organizations")
+                        .header("Authorization", "Bearer " + tokens.get(SYSTEM_ADMIN))
+                        .param("size", "100"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.size").value(100));
     }
@@ -288,10 +294,12 @@ class HospitalDiscoveryApiIntegrationTest {
 
     @Test
     void malformedPathIdsStillReturnBadRequest() throws Exception {
-        mockMvc.perform(get("/api/v1/organizations/not-a-uuid"))
+        mockMvc.perform(get("/api/v1/organizations/not-a-uuid")
+                        .header("Authorization", "Bearer " + tokens.get(SYSTEM_ADMIN)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false));
-        mockMvc.perform(get("/api/v1/organizations/" + UUID.randomUUID()))
+        mockMvc.perform(get("/api/v1/organizations/" + UUID.randomUUID())
+                        .header("Authorization", "Bearer " + tokens.get(SYSTEM_ADMIN)))
                 .andExpect(status().isNotFound());
         mockMvc.perform(get("/api/v1/facilities/" + UUID.randomUUID()))
                 .andExpect(status().isNotFound());
@@ -320,8 +328,10 @@ class HospitalDiscoveryApiIntegrationTest {
         mockMvc.perform(get("/api/v1/facilities/" + UUID.randomUUID() + "/departments"))
                 .andExpect(status().isNotFound());
 
-        mockMvc.perform(get("/api/v1/organizations/" + inactiveOrganization.getId()))
-                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/organizations/" + inactiveOrganization.getId())
+                        .header("Authorization", "Bearer " + tokens.get(SYSTEM_ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("INACTIVE"));
         mockMvc.perform(get("/api/v1/facilities/" + inactiveFacility.getId()))
                 .andExpect(status().isNotFound());
         mockMvc.perform(get("/api/v1/facilities/" + facilityUnderInactiveOrganization.getId()))
@@ -337,7 +347,8 @@ class HospitalDiscoveryApiIntegrationTest {
     @Test
     void existingResponseFieldsRemainPresent() throws Exception {
         assertOrganizationResponse(
-                JsonPath.read(successfulBody(get("/api/v1/organizations/" + activeOrganization.getId())), "$.data"),
+                JsonPath.read(successfulBody(get("/api/v1/organizations/" + activeOrganization.getId())
+                        .header("Authorization", "Bearer " + tokens.get(SYSTEM_ADMIN))), "$.data"),
                 activeOrganization
         );
         assertFacilityResponse(
@@ -351,7 +362,9 @@ class HospitalDiscoveryApiIntegrationTest {
 
         assertOrganizationResponse(
                 JsonPath.read(
-                        successfulBody(get("/api/v1/organizations").param("keyword", "Hospital Alpha")),
+                        successfulBody(get("/api/v1/organizations")
+                                .header("Authorization", "Bearer " + tokens.get(SYSTEM_ADMIN))
+                                .param("keyword", "Hospital Alpha")),
                         "$.data.content[0]"
                 ),
                 activeOrganization
@@ -372,7 +385,8 @@ class HospitalDiscoveryApiIntegrationTest {
         );
 
         assertOrganizationResponse(
-                JsonPath.read(successfulBody(get("/api/v1/organizations/" + emptyOrganization.getId())), "$.data"),
+                JsonPath.read(successfulBody(get("/api/v1/organizations/" + emptyOrganization.getId())
+                        .header("Authorization", "Bearer " + tokens.get(SYSTEM_ADMIN))), "$.data"),
                 emptyOrganization
         );
         assertFacilityResponse(
@@ -483,7 +497,6 @@ class HospitalDiscoveryApiIntegrationTest {
 
     private List<String> collectionRoutes() {
         return List.of(
-                "/api/v1/organizations",
                 "/api/v1/facilities",
                 "/api/v1/organizations/" + activeOrganization.getId() + "/facilities",
                 "/api/v1/departments",
@@ -509,7 +522,11 @@ class HospitalDiscoveryApiIntegrationTest {
     }
 
     private void assertBadRequest(String route, String parameter, String... values) throws Exception {
-        mockMvc.perform(get(route).param(parameter, values))
+        MockHttpServletRequestBuilder request = get(route).param(parameter, values);
+        if (route.equals("/api/v1/organizations")) {
+            request.header("Authorization", "Bearer " + tokens.get(SYSTEM_ADMIN));
+        }
+        mockMvc.perform(request)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.message").value("Dữ liệu gửi lên không hợp lệ"))

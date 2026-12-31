@@ -309,7 +309,7 @@ class OpenApiConfigurationTest {
             expected = Set.of("keyword", "facilityId", "specialtyId", "status", "page", "size", "sort");
         } else if ((controller == SpecialtyController.class && method.getName().equals("publicList"))
                 || (controller == MedicalServiceController.class && method.getName().equals("listPublic"))) {
-            expected = Set.of("page", "size", "sort");
+            expected = Set.of("keyword", "page", "size", "sort");
         } else if ((controller == SpecialtyController.class && method.getName().equals("adminList"))
                 || (controller == MedicalServiceController.class && method.getName().equals("listAdmin"))) {
             expected = Set.of("status", "page", "size", "sort");

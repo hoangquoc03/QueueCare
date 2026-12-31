@@ -41,7 +41,10 @@ public class SpecialtyController {
             @RequestParam MultiValueMap<String, String> parameters
     ) {
         return ApiResponse.success("Lấy danh sách chuyên khoa thành công",
-                specialtyService.list(RecordStatus.ACTIVE, false, pageable(parameters)));
+                specialtyService.listPublic(
+                        DiscoveryQuerySupport.singleValue(parameters.get("keyword"), "keyword"),
+                        pageable(parameters)
+                ));
     }
 
     @GetMapping("/api/v1/admin/specialties")

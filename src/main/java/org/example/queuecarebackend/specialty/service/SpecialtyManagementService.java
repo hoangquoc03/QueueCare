@@ -46,6 +46,11 @@ public class SpecialtyManagementService {
         return PageResponse.from(page, this::toResponse);
     }
 
+    @Transactional(readOnly = true)
+    public PageResponse<SpecialtyResponse> listPublic(String keyword, Pageable pageable) {
+        return PageResponse.from(specialtyRepository.findDiscoverable(keyword, pageable), this::toResponse);
+    }
+
     @Transactional
     public SpecialtyResponse create(SpecialtyRequest request) {
         authorizationService.requireSystemAdmin();

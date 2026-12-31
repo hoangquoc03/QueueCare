@@ -79,9 +79,9 @@ class OpenApiRuntimeIntegrationTest {
                     Set.of("keyword", "status", "page", "size", "sort")),
             Map.entry("GET /api/v1/admin/doctors",
                     Set.of("keyword", "facilityId", "specialtyId", "status", "page", "size", "sort")),
-            Map.entry("GET /api/v1/specialties", Set.of("page", "size", "sort")),
+            Map.entry("GET /api/v1/specialties", Set.of("keyword", "page", "size", "sort")),
             Map.entry("GET /api/v1/admin/specialties", Set.of("status", "page", "size", "sort")),
-            Map.entry("GET /api/v1/services", Set.of("page", "size", "sort")),
+            Map.entry("GET /api/v1/services", Set.of("keyword", "page", "size", "sort")),
             Map.entry("GET /api/v1/admin/services", Set.of("status", "page", "size", "sort")),
             Map.entry("GET /api/v1/admin/facilities/{facilityId}/services", Set.of("status"))
     );

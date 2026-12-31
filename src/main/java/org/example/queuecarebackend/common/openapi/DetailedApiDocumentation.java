@@ -317,7 +317,17 @@ public class DetailedApiDocumentation {
             );
         } else if ((handlerMethod.getBeanType() == SpecialtyController.class && method.equals("publicList"))
                 || (handlerMethod.getBeanType() == MedicalServiceController.class && method.equals("listPublic"))) {
-            queryParameters = List.of(discoveryPage(), discoverySize(), discoverySort());
+            queryParameters = List.of(
+                    textQuery(
+                            "keyword",
+                            "Optional trimmed, case-insensitive substring in name or code; blank is ignored, "
+                                    + "maximum 150 characters; repeated or overlength values return HTTP 400.",
+                            150
+                    ),
+                    discoveryPage(),
+                    discoverySize(),
+                    discoverySort()
+            );
         } else if (handlerMethod.getBeanType() == FacilityServiceController.class && method.equals("list")) {
             queryParameters = List.of(enumQuery(
                     "status", "Optional ACTIVE, INACTIVE, or ALL status filter.",
@@ -344,7 +354,7 @@ public class DetailedApiDocumentation {
         }
         String summary = "Management operation: " + method;
         String description = publicRead
-                ? "Returns active reference data for doctor and care-service workflows."
+                ? "Returns active reference data for doctor and care-service workflows. Unknown query parameters are ignored."
                 : "Performs the requested management operation. Administrative reads and writes enforce the "
                         + "caller's AdminScope in the service layer; self-service identity is derived from the "
                         + "authenticated account.";

@@ -46,6 +46,11 @@ public class MedicalServiceManagementService {
         return PageResponse.from(page, this::toResponse);
     }
 
+    @Transactional(readOnly = true)
+    public PageResponse<MedicalServiceResponse> listPublic(String keyword, Pageable pageable) {
+        return PageResponse.from(serviceRepository.findDiscoverable(keyword, pageable), this::toResponse);
+    }
+
     @Transactional
     public MedicalServiceResponse create(MedicalServiceRequest request) {
         authorizationService.requireSystemAdmin();

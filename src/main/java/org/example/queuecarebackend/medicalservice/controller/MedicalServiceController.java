@@ -41,7 +41,10 @@ public class MedicalServiceController {
             @RequestParam MultiValueMap<String, String> parameters
     ) {
         return ApiResponse.success("Lấy danh sách dịch vụ thành công",
-                service.list(RecordStatus.ACTIVE, false, pageable(parameters)));
+                service.listPublic(
+                        DiscoveryQuerySupport.singleValue(parameters.get("keyword"), "keyword"),
+                        pageable(parameters)
+                ));
     }
 
     @GetMapping("/api/v1/admin/services")

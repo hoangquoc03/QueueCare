@@ -42,6 +42,8 @@ public class SecurityConfig {
                                 "/api/v1/organizations/**",
                                 "/api/v1/facilities/**",
                                 "/api/v1/departments/**",
+                                "/api/v1/specialties",
+                                "/api/v1/services",
                                 "/api/v1/health", "/api/v1/health/readiness",
                                 "/swagger-ui.html", "/swagger-ui/**", "/api-docs/**").permitAll()
                         .requestMatchers("/api/v1/admin/**").authenticated()
